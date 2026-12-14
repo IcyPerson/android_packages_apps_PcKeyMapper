@@ -7,6 +7,7 @@ import org.lineageos.pckeymapper.core.AimControl
 import org.lineageos.pckeymapper.core.Binding
 import org.lineageos.pckeymapper.core.Control
 import org.lineageos.pckeymapper.core.JoystickControl
+import org.lineageos.pckeymapper.core.PinchControl
 import org.lineageos.pckeymapper.core.ScrollControl
 import org.lineageos.pckeymapper.core.SwipeControl
 import org.lineageos.pckeymapper.core.TapControl
@@ -42,6 +43,7 @@ object ControlLabels {
         },
         ScrollControl.KIND to { control, space -> layoutScroll(control as ScrollControl, space) },
         SwipeControl.KIND to { control, space -> layoutSwipe(control as SwipeControl, space) },
+        PinchControl.KIND to { control, space -> layoutPinch(control as PinchControl, space) },
     )
 
     private fun layoutTap(tap: TapControl, space: LabelSpace): List<LabelAt> {
@@ -60,6 +62,18 @@ object ControlLabels {
             keyAt(labels, stick.left, r.centerX() - reach, r.centerY() + 8f),
             keyAt(labels, stick.down, r.centerX(), r.centerY() + reach + 16f),
             keyAt(labels, stick.right, r.centerX() + reach, r.centerY() + 8f),
+        )
+    }
+
+    /** Zoom in above the center, zoom out below it, the wheel beside the circle. */
+    private fun layoutPinch(pinch: PinchControl, space: LabelSpace): List<LabelAt> {
+        val r = space.bounds
+        val reach = r.width() / 2f * 0.4f
+        val wheel = space.context.getString(R.string.label_wheel)
+        return listOfNotNull(
+            arrowKeyAt(space.labels, "+", pinch.zoomIn, r.centerX() to r.centerY() - reach),
+            arrowKeyAt(space.labels, "-", pinch.zoomOut, r.centerX() to r.centerY() + reach + 16f),
+            LabelAt(wheel, r.right + 40f, r.centerY() + 8f).takeIf { pinch.usesWheel },
         )
     }
 

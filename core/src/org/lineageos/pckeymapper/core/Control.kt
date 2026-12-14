@@ -302,3 +302,58 @@ data class SwipeControl(
         const val PAD = 0.03f
     }
 }
+
+/**
+ * A pinch zoom: two fingers on a line through a point, moving apart (zoom in) or together (zoom out). They
+ * reach out to [radius]; each one travels [step] of the way from the center to there. Two keys and/or the
+ * wheel start it; the fingers lift when it ends.
+ */
+data class PinchControl(
+    override val id: String,
+    val x: Float,
+    val y: Float,
+    val radius: Float = DEFAULT_RADIUS,
+    /** How much of the radius each finger travels, from 0.1 to 0.9. */
+    val step: Float = DEFAULT_STEP,
+    val zoomIn: Binding.Key? = null,
+    val zoomOut: Binding.Key? = null,
+    val usesWheel: Boolean = false,
+) : Control {
+    override val kind = KIND
+    override val slots = listOf(SLOT_IN, SLOT_OUT)
+    override val isTimed: Boolean get() = true
+
+    override fun createHandler(env: EngineEnv): ControlHandler = PinchHandler(this, env)
+
+    override fun findBounds(window: WindowSize) = Geometry.buildCircle(x, y, radius, window)
+
+    override fun moved(dx: Float, dy: Float) =
+        copy(x = Geometry.clampUnit(x + dx), y = Geometry.clampUnit(y + dy))
+
+    override fun resizedTo(px: Float, py: Float, window: WindowSize) =
+        copy(radius = Geometry.findRadiusTo(x, y, px, py, window))
+
+    override fun findBinding(slot: String): Binding? = if (slot == SLOT_IN) zoomIn else zoomOut
+
+    override fun withBinding(slot: String, binding: Binding?): Control {
+        val key = binding as? Binding.Key
+        return if (slot == SLOT_IN) copy(zoomIn = key) else copy(zoomOut = key)
+    }
+
+    fun steppedBy(delta: Float) = copy(step = roundStep(step + delta))
+
+    fun withWheelToggled() = copy(usesWheel = !usesWheel)
+
+    companion object {
+        const val KIND = "pinch"
+        const val SLOT_IN = "in"
+        const val SLOT_OUT = "out"
+        const val DEFAULT_RADIUS = 0.15f
+        const val DEFAULT_STEP = 0.6f
+        const val MIN_STEP = 0.1f
+        const val MAX_STEP = 0.9f
+        const val STEP_DELTA = 0.1f
+
+        fun roundStep(value: Float): Float = Math.round(Geometry.clampRange(value, MIN_STEP, MAX_STEP) * 10f) / 10f
+    }
+}

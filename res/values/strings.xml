@@ -20,12 +20,15 @@
     <string name="slot_scroll_first">scrolling up or left</string>
     <string name="slot_scroll_second">scrolling down or right</string>
     <string name="slot_swipe">the swipe</string>
+    <string name="slot_pinch_in">zooming in</string>
+    <string name="slot_pinch_out">zooming out</string>
 
     <string name="editor_add_tap">Tap</string>
     <string name="editor_add_joystick">Joystick</string>
     <string name="editor_add_aim">Aim</string>
     <string name="editor_add_scroll">Scroll</string>
     <string name="editor_add_swipe">Swipe</string>
+    <string name="editor_add_pinch">Pinch</string>
     <string name="editor_assign">Set key</string>
     <string name="editor_delete">Delete</string>
     <string name="editor_aim_key">Aim key</string>
@@ -56,6 +59,7 @@
     <string name="label_wheel">Wheel</string>
     <string name="editor_time_ms">Time: %1$d ms</string>
     <string name="editor_swipe_tag">%1$d ms</string>
+    <string name="editor_pinch_status">Pinch zoom of %1$d%% of the circle. Use Step - and Step + to change it, the corner to resize.</string>
     <string name="editor_swipe_status">Swipe from the ring with the dot to the ring with the arrow. Drag the arrow end to change it. Time sets how long it takes.</string>
 
     <string name="hint_on">Key mapping on. %1$s opens the editor.</string>

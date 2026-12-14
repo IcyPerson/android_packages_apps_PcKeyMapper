@@ -27,6 +27,7 @@ import org.lineageos.pckeymapper.core.Control
 import org.lineageos.pckeymapper.core.ControlFactory
 import org.lineageos.pckeymapper.core.JoystickControl
 import org.lineageos.pckeymapper.core.MouseButtons
+import org.lineageos.pckeymapper.core.PinchControl
 import org.lineageos.pckeymapper.core.Profile
 import org.lineageos.pckeymapper.core.PxPoint
 import org.lineageos.pckeymapper.core.PxRect
@@ -222,7 +223,7 @@ class EditorOverlay(
     }
 
     private fun buildWheelText(): String {
-        val usesWheel = (selected as? ScrollControl)?.usesWheel ?: true
+        val usesWheel = selected?.let { WHEEL_STATES[it.kind]?.invoke(it) } ?: true
         return context.getString(if (usesWheel) R.string.editor_wheel_on else R.string.editor_wheel_off)
     }
 
@@ -264,6 +265,7 @@ class EditorOverlay(
                 ToolAction(R.string.editor_add_aim, ToolStyle.PLAIN) { addControl(AimControl.KIND) },
                 ToolAction(R.string.editor_add_scroll, ToolStyle.PLAIN) { addControl(ScrollControl.KIND) },
                 ToolAction(R.string.editor_add_swipe, ToolStyle.PLAIN) { addControl(SwipeControl.KIND) },
+                ToolAction(R.string.editor_add_pinch, ToolStyle.PLAIN) { addControl(PinchControl.KIND) },
             ),
             listOf(
                 ToolAction(R.string.editor_assign, ToolStyle.PLAIN, onClick = ::startAssigning),
@@ -481,6 +483,22 @@ class EditorOverlay(
     ) {
         val isOutline: Boolean get() = paint.style == Paint.Style.STROKE
 
+        /** The reach circle, the circle the fingers start from, and an arrow out on each side of the line. */
+        fun drawPinch(pinch: PinchControl) {
+            val outer = bounds.width() / 2f
+            val inner = outer * (1f - pinch.step)
+            canvas.drawCircle(bounds.centerX(), bounds.centerY(), outer, paint)
+            if (!isOutline) return
+            canvas.drawCircle(bounds.centerX(), bounds.centerY(), inner, paint)
+            val head = minOf(outer - inner, outer / 3f)
+            val cx = bounds.centerX()
+            val cy = bounds.centerY()
+            canvas.drawLine(cx + inner, cy, cx + outer, cy, paint)
+            canvas.drawLine(cx - inner, cy, cx - outer, cy, paint)
+            drawHead(cx + outer, cy, head, 0f)
+            drawHead(cx - outer, cy, -head, 0f)
+        }
+
         /** Two end points and an arrow between them: A is a ring around a dot, B a ring the arrow points to. */
         fun drawSwipe(swipe: SwipeControl) {
             val a = place(swipe.x, swipe.y)
@@ -557,6 +575,8 @@ class EditorOverlay(
             ScrollControl.SLOT_FIRST to R.string.slot_scroll_first,
             ScrollControl.SLOT_SECOND to R.string.slot_scroll_second,
             SwipeControl.SLOT_KEY to R.string.slot_swipe,
+            PinchControl.SLOT_IN to R.string.slot_pinch_in,
+            PinchControl.SLOT_OUT to R.string.slot_pinch_out,
         )
 
         // Keys that act in the editor when no key is being assigned.
@@ -570,6 +590,7 @@ class EditorOverlay(
             JoystickControl.KIND to { d -> d.canvas.drawCircle(d.bounds.centerX(), d.bounds.centerY(), d.bounds.width() / 2f, d.paint) },
             AimControl.KIND to { d -> d.canvas.drawRoundRect(d.bounds, 24f, 24f, d.paint) },
             SwipeControl.KIND to { d -> d.drawSwipe(d.control as SwipeControl) },
+            PinchControl.KIND to { d -> d.drawPinch(d.control as PinchControl) },
             ScrollControl.KIND to { d ->
                 val radius = minOf(d.bounds.width(), d.bounds.height()) / 2f
                 d.canvas.drawRoundRect(d.bounds, radius, radius, d.paint)
@@ -580,6 +601,7 @@ class EditorOverlay(
         /** Steps the size of the control: -1 or +1. */
         val STEPPERS: Map<String, (Control, Float) -> Control> = mapOf(
             ScrollControl.KIND to { c, sign -> (c as ScrollControl).steppedBy(sign * ScrollControl.STEP_DELTA) },
+            PinchControl.KIND to { c, sign -> (c as PinchControl).steppedBy(sign * PinchControl.STEP_DELTA) },
         )
 
         val DIRECTION_CYCLERS: Map<String, (Control) -> Control> = mapOf(
@@ -588,10 +610,16 @@ class EditorOverlay(
 
         val WHEEL_TOGGLERS: Map<String, (Control) -> Control> = mapOf(
             ScrollControl.KIND to { c -> (c as ScrollControl).withWheelToggled() },
+            PinchControl.KIND to { c -> (c as PinchControl).withWheelToggled() },
         )
 
         val TIME_CYCLERS: Map<String, (Control) -> Control> = mapOf(
             SwipeControl.KIND to { c -> (c as SwipeControl).withNextDuration() },
+        )
+
+        val WHEEL_STATES: Map<String, (Control) -> Boolean> = mapOf(
+            ScrollControl.KIND to { c -> (c as ScrollControl).usesWheel },
+            PinchControl.KIND to { c -> (c as PinchControl).usesWheel },
         )
 
         val DIRECTION_NAMES: Map<Pair<Boolean, Boolean>, Int> = mapOf(
@@ -607,6 +635,7 @@ class EditorOverlay(
                 ctx.getString(R.string.editor_scroll_status, Math.round((c as ScrollControl).step * 100f))
             },
             SwipeControl.KIND to { _, ctx -> ctx.getString(R.string.editor_swipe_status) },
+            PinchControl.KIND to { c, ctx -> ctx.getString(R.string.editor_pinch_status, Math.round((c as PinchControl).step * 100f)) },
         )
 
         const val KEY_AXIS = "axis"

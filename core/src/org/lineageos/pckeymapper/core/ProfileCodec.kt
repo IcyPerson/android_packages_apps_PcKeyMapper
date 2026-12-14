@@ -109,6 +109,31 @@ object SwipeCodec : ControlCodec {
     )
 }
 
+object PinchCodec : ControlCodec {
+    override val kind = PinchControl.KIND
+
+    override fun encode(control: Control): Map<String, Any?> {
+        val pinch = control as PinchControl
+        return mapOf(
+            "x" to pinch.x, "y" to pinch.y, "radius" to pinch.radius, "step" to pinch.step,
+            "in" to pinch.zoomIn?.encode(), "out" to pinch.zoomOut?.encode(), "wheel" to pinch.usesWheel,
+        )
+    }
+
+    override fun decode(id: String, fields: Map<String, Any?>) = PinchControl(
+        id = id,
+        x = Geometry.clampUnit(fields.readFloat("x", 0.5f)),
+        y = Geometry.clampUnit(fields.readFloat("y", 0.5f)),
+        radius = Geometry.clampRange(
+            fields.readFloat("radius", PinchControl.DEFAULT_RADIUS), Geometry.MIN_RADIUS, Geometry.MAX_RADIUS,
+        ),
+        step = PinchControl.roundStep(fields.readFloat("step", PinchControl.DEFAULT_STEP)),
+        zoomIn = fields.readKey("in"),
+        zoomOut = fields.readKey("out"),
+        usesWheel = fields["wheel"] as? Boolean ?: false,
+    )
+}
+
 private fun readSensitivity(fields: Map<String, Any?>, name: String, fallback: Float): Float =
     Geometry.clampRange(fields.readFloat(name, fallback), AimControl.MIN_SENSITIVITY, AimControl.MAX_SENSITIVITY)
 
@@ -138,7 +163,7 @@ object AimCodec : ControlCodec {
 /** Profile and settings files. A file that does not parse gives null, never a half profile. */
 object ProfileCodec {
     const val VERSION = 1
-    private val CODECS: Map<String, ControlCodec> = listOf(TapCodec, JoystickCodec, AimCodec, ScrollCodec, SwipeCodec).associateBy { it.kind }
+    private val CODECS: Map<String, ControlCodec> = listOf(TapCodec, JoystickCodec, AimCodec, ScrollCodec, SwipeCodec, PinchCodec).associateBy { it.kind }
 
     fun encode(profile: Profile): String = MiniJson.write(
         mapOf(

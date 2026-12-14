@@ -126,3 +126,71 @@ class SwipeHandler(private val control: SwipeControl, private val env: EngineEnv
 
     override fun releaseAll() = glide.cancel()
 }
+
+/** Zoom in or out: two fingers glide together, apart or toward each other, then lift. Held keys repeat. */
+class PinchHandler(private val control: PinchControl, private val env: EngineEnv) : ControlHandler {
+    private val left = Glide(env, env.clock)
+    private val right = Glide(env, env.clock)
+    private val queue = GestureQueue<Int>()
+    private var heldSign = 0
+    override val bindings = listOfNotNull(control.zoomIn, control.zoomOut)
+    override val takesWheel: Boolean get() = control.usesWheel
+
+    /** +1 zooms in (fingers apart), -1 zooms out. */
+    private fun signOf(binding: Binding): Int = if (binding == control.zoomIn) 1 else -1
+
+    override fun onBinding(binding: Binding, isDown: Boolean) {
+        val sign = signOf(binding)
+        if (!isDown) {
+            if (heldSign == sign) heldSign = 0
+            return
+        }
+        heldSign = sign
+        queue.add(sign)
+        advance()
+    }
+
+    /** Wheel up zooms in. */
+    override fun onWheel(vertical: Float, horizontal: Float) {
+        val sign = Math.signum(vertical).toInt()
+        if (sign == 0) return
+        queue.add(sign)
+        advance()
+    }
+
+    override fun onTick(now: Long) {
+        left.onTick(now)
+        right.onTick(now)
+        advance()
+    }
+
+    private fun advance() {
+        if (left.isRunning || right.isRunning) return
+        val sign = queue.poll() ?: heldSign.takeIf { it != 0 } ?: return
+        val window = env.window()
+        if (window.isEmpty) return
+        val outer = control.radius * window.shortSide
+        val inner = outer * (1f - control.step)
+        val (from, to) = if (sign > 0) inner to outer else outer to inner
+        val isStarted = left.start(offsetX(-from, window), control.y, offsetX(-to, window), control.y, GLIDE_MS) &&
+            right.start(offsetX(from, window), control.y, offsetX(to, window), control.y, GLIDE_MS)
+        if (!isStarted) releaseFingers()
+    }
+
+    private fun offsetX(pixels: Float, window: WindowSize) = Geometry.clampUnit(control.x + pixels / window.width)
+
+    private fun releaseFingers() {
+        left.cancel()
+        right.cancel()
+    }
+
+    override fun releaseAll() {
+        heldSign = 0
+        queue.clear()
+        releaseFingers()
+    }
+
+    companion object {
+        const val GLIDE_MS = 220L
+    }
+}
