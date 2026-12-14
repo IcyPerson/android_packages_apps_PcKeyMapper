@@ -65,6 +65,16 @@
     <string name="editor_pinch_status">Pinch zoom of %1$d%% of the circle. Use Step - and Step + to change it, the corner to resize.</string>
     <string name="editor_swipe_status">Swipe from the ring with the dot to the ring with the arrow. Drag the arrow end to change it. Time sets how long it takes.</string>
 
+    <string name="scheme_default_name">Layout %1$d</string>
+    <string name="editor_scheme_button">Layout %1$d of %2$d: %3$s</string>
+    <string name="editor_scheme_add">New layout</string>
+    <string name="editor_scheme_rename_button">Rename layout</string>
+    <string name="editor_scheme_delete">Delete layout</string>
+    <string name="editor_scheme_key">Layout key</string>
+    <string name="editor_scheme_key_value">Layout key: %1$s</string>
+    <string name="editor_press_scheme_key">Press the key that switches to the next layout.</string>
+    <string name="editor_scheme_rename">Name of the layout: %1$s. Enter saves, Esc cancels.</string>
+
     <string name="hint_on">Key mapping on. %1$s opens the editor.</string>
     <string name="hint_aim">Aiming. Press %1$s to use the mouse.</string>
     <string name="hint_paused">Key mapping paused. Press %1$s to resume.</string>

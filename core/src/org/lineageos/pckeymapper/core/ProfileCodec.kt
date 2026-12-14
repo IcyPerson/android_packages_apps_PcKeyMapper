@@ -199,9 +199,28 @@ object ProfileCodec {
             "sensitivity" to profile.sensitivity,
             "aimToggleKey" to profile.aimToggleKey,
             "hideInput" to profile.isInputHidden,
-            "controls" to profile.controls.map(::encodeControl),
-        ),
+            "schemeKey" to profile.schemeKey,
+        ) + encodeSchemes(profile.schemes),
     )
+
+    /** One unnamed layout is written the way it always was ("controls"), so the file stays what older builds read. */
+    private fun encodeSchemes(schemes: List<Scheme>): Map<String, Any?> {
+        val only = schemes.singleOrNull()?.takeIf { it.name.isEmpty() }
+        if (only != null) return mapOf("controls" to only.controls.map(::encodeControl))
+        return mapOf(
+            "schemes" to schemes.map { mapOf("name" to it.name, "controls" to it.controls.map(::encodeControl)) },
+        )
+    }
+
+    /** "schemes" when the file has it; otherwise the old "controls" list is the one and only layout. */
+    private fun decodeSchemes(root: Map<*, *>): List<Scheme> {
+        val raw = (root["schemes"] as? List<*>)?.mapNotNull { it as? Map<*, *> }?.take(Profile.MAX_SCHEMES)
+        if (raw.isNullOrEmpty()) return listOf(Scheme(controls = decodeControls(root["controls"])))
+        return raw.map { Scheme(((it["name"] as? String) ?: "").trim().take(Profile.MAX_SCHEME_NAME), decodeControls(it["controls"])) }
+    }
+
+    private fun decodeControls(raw: Any?): List<Control> =
+        (raw as? List<*>)?.mapNotNull(::decodeControl)?.distinctBy { it.id } ?: emptyList()
 
     private fun encodeControl(control: Control): Map<String, Any?> {
         val codec = CODECS.getValue(control.kind)
@@ -211,7 +230,6 @@ object ProfileCodec {
     fun decode(text: String): Profile? {
         val root = runCatching { MiniJson.parse(text) }.getOrNull() as? Map<*, *> ?: return null
         val packageName = (root["package"] as? String)?.takeIf(::isPackageName) ?: return null
-        val rawControls = root["controls"] as? List<*> ?: emptyList<Any?>()
         return Profile(
             packageName = packageName,
             label = (root["label"] as? String) ?: packageName,
@@ -221,7 +239,8 @@ object ProfileCodec {
             ),
             aimToggleKey = (root["aimToggleKey"] as? Number)?.toInt() ?: KeyCodes.F1,
             isInputHidden = (root["hideInput"] as? Boolean) ?: false,
-            controls = rawControls.mapNotNull(::decodeControl).distinctBy { it.id },
+            schemes = decodeSchemes(root),
+            schemeKey = (root["schemeKey"] as? Number)?.toInt() ?: KeyCodes.NONE,
         )
     }
 

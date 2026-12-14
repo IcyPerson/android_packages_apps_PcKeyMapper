@@ -27,6 +27,7 @@ import org.lineageos.pckeymapper.core.Control
 import org.lineageos.pckeymapper.core.ControlFactory
 import org.lineageos.pckeymapper.core.FreeLookControl
 import org.lineageos.pckeymapper.core.JoystickControl
+import org.lineageos.pckeymapper.core.KeyCodes
 import org.lineageos.pckeymapper.core.MouseButtons
 import org.lineageos.pckeymapper.core.PinchControl
 import org.lineageos.pckeymapper.core.Profile
@@ -59,12 +60,15 @@ class EditorOverlay(
     private var selectedId: String? = null
     private var pendingSlots: List<String> = emptyList()
     private var isAssigningAimKey = false
+    private var isAssigningSchemeKey = false
+    private var renameText: String? = null
     private var root: FrameLayout? = null
     private lateinit var status: TextView
     private val buttons = mutableMapOf<String, TextView>()
     private var axis: AimAxis = AIM_AXES.first()
 
-    private val isAssigning: Boolean get() = pendingSlots.isNotEmpty() || isAssigningAimKey
+    private val isAssigning: Boolean get() = pendingSlots.isNotEmpty() || isAssigningAimKey || isAssigningSchemeKey
+    private val isRenaming: Boolean get() = renameText != null
     private val selected: Control? get() = selectedId?.let(profile::findControl)
 
     fun show() {
@@ -94,10 +98,33 @@ class EditorOverlay(
     /** Every key goes here while the editor is open. */
     fun onKey(event: KeyEvent) {
         if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0) return
+        if (isRenaming) return typeName(event)
         val action = KEY_ACTIONS[event.keyCode]?.takeUnless { isAssigning }
         if (action != null) return action(this)
         if (event.keyCode == KeyEvent.KEYCODE_ESCAPE) return onEscape()
         if (isAssigning) assignKey(event.keyCode)
+    }
+
+    /** Typing the name of a layout: letters add, Delete takes one back, Enter keeps it, Escape drops it. */
+    private fun typeName(event: KeyEvent) {
+        val current = renameText ?: return
+        val action = NAME_KEYS[event.keyCode]
+        if (action != null) return action(this, current)
+        val char = event.unicodeChar
+        if (char < ' '.code || current.length >= Profile.MAX_SCHEME_NAME) return
+        renameText = current + char.toChar()
+        refreshAll()
+    }
+
+    private fun commitName(text: String) {
+        profile = profile.withRenamedScheme(text)
+        renameText = null
+        refreshAll()
+    }
+
+    private fun cancelName() {
+        renameText = null
+        refreshAll()
     }
 
     private fun onEscape() {
@@ -109,6 +136,7 @@ class EditorOverlay(
 
     private fun assignBinding(binding: Binding, keyCode: Int) {
         if (isAssigningAimKey) return finishAimKey(keyCode)
+        if (isAssigningSchemeKey) return finishSchemeKey(keyCode)
         val control = selected ?: return cancelAssigning()
         val slot = pendingSlots.first()
         profile = profile.replacedControl(control.withBinding(slot, binding))
@@ -122,9 +150,16 @@ class EditorOverlay(
         refreshAll()
     }
 
+    private fun finishSchemeKey(keyCode: Int) {
+        profile = profile.copy(schemeKey = keyCode)
+        isAssigningSchemeKey = false
+        refreshAll()
+    }
+
     private fun cancelAssigning() {
         pendingSlots = emptyList()
         isAssigningAimKey = false
+        isAssigningSchemeKey = false
         refreshAll()
     }
 
@@ -139,6 +174,52 @@ class EditorOverlay(
         pendingSlots = emptyList()
         refreshAll()
     }
+
+    private fun startSchemeKey() {
+        isAssigningSchemeKey = true
+        isAssigningAimKey = false
+        pendingSlots = emptyList()
+        refreshAll()
+    }
+
+    private fun startRename() {
+        cancelAssigning()
+        renameText = profile.schemes[profile.activeIndex].name
+        refreshAll()
+    }
+
+    /** Another layout is now the one being edited: nothing of the old one stays selected. */
+    private fun showScheme(next: Profile) {
+        profile = next
+        selectedId = null
+        pendingSlots = emptyList()
+        renameText = null
+        refreshAll()
+    }
+
+    private fun cycleScheme() = showScheme(profile.withNextScheme())
+
+    private fun addScheme() {
+        if (profile.schemes.size >= Profile.MAX_SCHEMES) return refreshStatus()
+        val added = profile.withAddedScheme()
+        // The first extra layout also gets a layout key, so it can be played without a second visit here.
+        showScheme(if (added.schemeKey == KeyCodes.NONE) added.copy(schemeKey = KeyCodes.F2) else added)
+    }
+
+    private fun deleteScheme() = showScheme(profile.withoutActiveScheme())
+
+    private fun buildSchemeText(): String {
+        val index = profile.activeIndex
+        return context.getString(R.string.editor_scheme_button, index + 1, profile.schemes.size, buildSchemeName(index))
+    }
+
+    private fun buildSchemeKeyText(): String {
+        val key = profile.schemeKey.takeIf { it != KeyCodes.NONE }?.let(labels::ofKey) ?: context.getString(R.string.binding_none)
+        return context.getString(R.string.editor_scheme_key_value, key)
+    }
+
+    private fun buildSchemeName(index: Int): String =
+        profile.schemes[index].name.ifBlank { context.getString(R.string.scheme_default_name, index + 1) }
 
     private fun addControl(kind: String) {
         val control = ControlFactory.build(profile, kind) ?: return
@@ -249,6 +330,8 @@ class EditorOverlay(
         val aim = selected as? Sensitive
         val kindStatus = selected?.let { STATUS_TEXTS[it.kind]?.invoke(it, context) }
         return when {
+            isRenaming -> context.getString(R.string.editor_scheme_rename, renameText)
+            isAssigningSchemeKey -> context.getString(R.string.editor_press_scheme_key)
             isAssigningAimKey -> context.getString(R.string.editor_press_aim_key)
             pendingSlots.isNotEmpty() -> context.getString(R.string.editor_press_key, slotName(pendingSlots.first()))
             aim != null -> context.getString(R.string.editor_aim_sensitivity, aim.sensitivity, aim.sensitivityY)
@@ -283,6 +366,13 @@ class EditorOverlay(
                 ToolAction(axis.label, ToolStyle.PLAIN, KEY_AXIS, ::cycleAxis),
                 ToolAction(R.string.editor_repeat_off, ToolStyle.PLAIN, KEY_REPEAT, ::cycleRepeat),
                 ToolAction(R.string.editor_time_ms, ToolStyle.PLAIN, KEY_TIME, ::cycleTime),
+            ),
+            listOf(
+                ToolAction(R.string.editor_scheme_button, ToolStyle.PLAIN, KEY_SCHEME, ::cycleScheme),
+                ToolAction(R.string.editor_scheme_add, ToolStyle.PLAIN, onClick = ::addScheme),
+                ToolAction(R.string.editor_scheme_rename_button, ToolStyle.PLAIN, onClick = ::startRename),
+                ToolAction(R.string.editor_scheme_delete, ToolStyle.PLAIN, onClick = ::deleteScheme),
+                ToolAction(R.string.editor_scheme_key, ToolStyle.PLAIN, KEY_SCHEME_KEY, ::startSchemeKey),
             ),
             listOf(
                 ToolAction(R.string.editor_step_down, ToolStyle.PLAIN) { changeStep(-1f) },
@@ -648,6 +738,19 @@ class EditorOverlay(
         const val KEY_DIRECTION = "direction"
         const val KEY_WHEEL = "wheel"
         const val KEY_TIME = "time"
+        const val KEY_SCHEME = "scheme"
+        const val KEY_SCHEME_KEY = "schemeKey"
+
+        /** Keys with a meaning while a layout name is typed. */
+        val NAME_KEYS: Map<Int, (EditorOverlay, String) -> Unit> = mapOf(
+            KeyEvent.KEYCODE_ENTER to { editor, text -> editor.commitName(text) },
+            KeyEvent.KEYCODE_NUMPAD_ENTER to { editor, text -> editor.commitName(text) },
+            KeyEvent.KEYCODE_ESCAPE to { editor, _ -> editor.cancelName() },
+            KeyEvent.KEYCODE_DEL to { editor, text ->
+                editor.renameText = text.dropLast(1)
+                editor.refreshAll()
+            },
+        )
 
         /** The text of the buttons whose label follows the selection. */
         val BUTTON_TEXTS: Map<String, (EditorOverlay) -> String> = mapOf(
@@ -656,6 +759,8 @@ class EditorOverlay(
             KEY_DIRECTION to { e -> e.buildDirectionText() },
             KEY_WHEEL to { e -> e.buildWheelText() },
             KEY_TIME to { e -> e.buildTimeText() },
+            KEY_SCHEME to { e -> e.buildSchemeText() },
+            KEY_SCHEME_KEY to { e -> e.buildSchemeKeyText() },
         )
 
         val TOUCH_HANDLERS: Map<Int, (EditorOverlay.EditorCanvas, MotionEvent) -> Unit> = mapOf(

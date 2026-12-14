@@ -36,6 +36,7 @@ class SessionController(private val service: KeyMapperService) {
     private val hint = HintOverlay(service)
     private val labels = BindingLabels(service)
     private val labelsOverlay = LabelsOverlay(service, labels)
+    private val schemeToast = SchemeToast(service)
 
     private var game: ActiveGame? = null
     private var editor: EditorOverlay? = null
@@ -64,7 +65,9 @@ class SessionController(private val service: KeyMapperService) {
 
     private inner class ActiveGame(var window: GameWindow, val profile: Profile) {
         var isPaused = false
-        val engine = KeyMapEngine(profile, SystemClock::uptimeMillis) { frame -> injector.inject(frame, window) }
+        val engine = KeyMapEngine(profile, SystemClock::uptimeMillis, { frame -> injector.inject(frame, window) }) { index ->
+            onSchemeChanged(this, index)
+        }
 
         init {
             engine.setWindow(findSize(window))
@@ -74,6 +77,13 @@ class SessionController(private val service: KeyMapperService) {
             window = newWindow
             engine.setWindow(findSize(newWindow))
         }
+    }
+
+    /** The layout key was pressed: the labels follow the new layout and a short note says which one it is. */
+    private fun onSchemeChanged(active: ActiveGame, index: Int) {
+        syncLabels()
+        val name = active.profile.schemes[index].name.ifBlank { service.getString(R.string.scheme_default_name, index + 1) }
+        schemeToast.show(active.window, name)
     }
 
     private class PendingEditor(val packageName: String, val expiresAt: Long)
@@ -90,6 +100,7 @@ class SessionController(private val service: KeyMapperService) {
         closeEditorWindow()
         stopGame()
         labelsOverlay.hide()
+        schemeToast.hide()
         inputHider.show()
         scope.cancel()
     }
@@ -158,6 +169,7 @@ class SessionController(private val service: KeyMapperService) {
         syncAim()
         syncHide()
         hint.hide()
+        schemeToast.hide()
     }
 
     private fun togglePause() {
@@ -262,7 +274,7 @@ class SessionController(private val service: KeyMapperService) {
         val current = game?.takeUnless { it.isPaused }
         val opacity = store.settings.value.labelOpacity
         if (current == null || opacity <= 0) return labelsOverlay.hide()
-        labelsOverlay.show(current.window, current.profile, opacity)
+        labelsOverlay.show(current.window, current.profile.withActiveScheme(current.engine.schemeIndex), opacity)
     }
 
     private fun updateHint() {

@@ -313,6 +313,8 @@ class KeyMapEngine(
     private val profile: Profile,
     clock: () -> Long,
     onFrame: (TouchFrame) -> Unit,
+    /** The layout in use changed (the layout key): the host shows which one. */
+    private val onSchemeChanged: (Int) -> Unit = {},
 ) {
     private val surface = TouchSurface(onFrame)
     private var window = WindowSize(0f, 0f)
@@ -320,37 +322,72 @@ class KeyMapEngine(
     private val env = EngineEnv(
         surface, PointerPool(), { window }, { aimActive }, profile.sensitivity, clock, ::onLookChanged,
     )
-    private val handlers = profile.controls.map { it.createHandler(env) }
-    private val byBinding: Map<Binding, List<ControlHandler>> =
-        handlers.flatMap { handler -> handler.bindings.map { it to handler } }
-            .groupBy({ it.first }, { it.second })
+    private var controls: List<Control> = profile.controls
+    private var handlers: List<ControlHandler> = buildHandlers()
+    private var byBinding: Map<Binding, List<ControlHandler>> = buildRoutes()
     private val held = mutableSetOf<Binding>()
     private var isLookActive = false
     private var isAimForcedByLook = false
 
     val isAimActive: Boolean get() = aimActive
-    val hasAim: Boolean = profile.controls.any { it is AimControl }
+    val hasAim: Boolean get() = controls.any { it is AimControl }
+
+    /** The layout in use now. */
+    var schemeIndex: Int = profile.activeIndex
+        private set
 
     /** Autofire and gestures need the fast tick while they run. */
-    val needsFastTick: Boolean = profile.controls.any { it.isTimed }
+    val needsFastTick: Boolean get() = controls.any { it.isTimed }
 
     /** True while some handler needs the tick. When it is false the host can stop its timer until the next input. */
     val isBusy: Boolean get() = handlers.any { it.isActive }
 
     /** True when a control takes the wheel: it then goes to that control instead of anywhere else. */
-    val hasWheel: Boolean = handlers.any { it.takesWheel }
+    val hasWheel: Boolean get() = handlers.any { it.takesWheel }
+
+    private fun buildHandlers(): List<ControlHandler> = controls.map { it.createHandler(env) }
+
+    private fun buildRoutes(): Map<Binding, List<ControlHandler>> =
+        handlers.flatMap { handler -> handler.bindings.map { it to handler } }.groupBy({ it.first }, { it.second })
 
     fun setWindow(size: WindowSize) {
         window = size
     }
 
+    private val hasSchemes: Boolean get() = profile.schemes.size > 1
+
+    private fun isSchemeKey(keyCode: Int) = hasSchemes && keyCode != KeyCodes.NONE && keyCode == profile.schemeKey
+
     fun isConsumingKey(keyCode: Int): Boolean =
-        keyCode == profile.aimToggleKey && hasAim || byBinding.containsKey(Binding.Key(keyCode))
+        keyCode == profile.aimToggleKey && hasAim || isSchemeKey(keyCode) || byBinding.containsKey(Binding.Key(keyCode))
 
     /** True when the key belongs to the mapping and must not reach the game. */
     fun onKey(keyCode: Int, isDown: Boolean): Boolean {
+        if (isSchemeKey(keyCode)) return onSchemeKey(isDown)
         if (keyCode == profile.aimToggleKey && hasAim) return onAimKey(isDown)
         return dispatchBinding(Binding.Key(keyCode), isDown)
+    }
+
+    private fun onSchemeKey(isDown: Boolean): Boolean {
+        val isRepeat = isDown && !held.add(SCHEME_KEY)
+        if (!isDown) held.remove(SCHEME_KEY)
+        if (isDown && !isRepeat) cycleScheme()
+        return true
+    }
+
+    /** Lets go of everything the old layout held, then plays the next one. The aim stays as it was. */
+    fun cycleScheme() = switchScheme((schemeIndex + 1) % profile.schemes.size)
+
+    private fun switchScheme(index: Int) {
+        if (index == schemeIndex) return
+        handlers.forEach { it.releaseAll() }
+        schemeIndex = index
+        controls = profile.schemes[index].controls
+        handlers = buildHandlers()
+        byBinding = buildRoutes()
+        isLookActive = false
+        isAimForcedByLook = false
+        onSchemeChanged(index)
     }
 
     private fun onAimKey(isDown: Boolean): Boolean {
@@ -444,5 +481,6 @@ class KeyMapEngine(
 
         // Stands for the aim toggle key in the held set (key code 0 is never a real key).
         private val AIM_KEY = Binding.Key(KeyCodes.NONE)
+        private val SCHEME_KEY = Binding.Key(-1)
     }
 }

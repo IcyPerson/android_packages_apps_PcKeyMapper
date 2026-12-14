@@ -1,6 +1,12 @@
 package org.lineageos.pckeymapper.core
 
-/** The mapping of one game (one package). */
+/** One full set of controls of a game: a layout. A blank [name] shows as its number. */
+data class Scheme(val name: String = "", val controls: List<Control> = emptyList())
+
+/**
+ * The mapping of one game (one package). It holds one or more layouts ([schemes]); the one at
+ * [activeScheme] is what the controls helpers read and change, and what plays. [schemeKey] cycles to the next.
+ */
 data class Profile(
     val packageName: String,
     val label: String,
@@ -9,21 +15,55 @@ data class Profile(
     val aimToggleKey: Int = KeyCodes.F1,
     /** The game is told there is no physical keyboard or mouse while the mapping runs. */
     val isInputHidden: Boolean = false,
-    val controls: List<Control> = emptyList(),
+    val schemes: List<Scheme> = listOf(Scheme()),
+    /** Index of the layout in use. Not saved: a game always starts on its first layout. */
+    val activeScheme: Int = 0,
+    /** The key that switches to the next layout. KeyCodes.NONE turns it off. */
+    val schemeKey: Int = KeyCodes.NONE,
 ) {
-    fun withControl(control: Control): Profile =
-        copy(controls = controls.filter { it.id != control.id } + control)
+    val activeIndex: Int get() = activeScheme.coerceIn(0, schemes.lastIndex.coerceAtLeast(0))
 
-    fun withoutControl(id: String): Profile = copy(controls = controls.filter { it.id != id })
+    val controls: List<Control> get() = schemes.getOrNull(activeIndex)?.controls ?: emptyList()
+
+    fun withControl(control: Control): Profile =
+        withControls { list -> list.filter { it.id != control.id } + control }
+
+    fun withoutControl(id: String): Profile = withControls { list -> list.filter { it.id != id } }
 
     fun replacedControl(control: Control): Profile =
-        copy(controls = controls.map { if (it.id == control.id) control else it })
+        withControls { list -> list.map { if (it.id == control.id) control else it } }
 
     fun findControl(id: String): Control? = controls.firstOrNull { it.id == id }
+
+    private fun withControls(transform: (List<Control>) -> List<Control>): Profile = copy(
+        schemes = schemes.mapIndexed { i, scheme ->
+            if (i == activeIndex) scheme.copy(controls = transform(scheme.controls)) else scheme
+        },
+    )
+
+    fun withActiveScheme(index: Int): Profile = copy(activeScheme = index.coerceIn(0, schemes.lastIndex))
+
+    fun withNextScheme(): Profile = withActiveScheme((activeIndex + 1) % schemes.size)
+
+    /** A new empty layout, now the active one. */
+    fun withAddedScheme(): Profile = copy(schemes = schemes + Scheme(), activeScheme = schemes.size)
+
+    fun withRenamedScheme(name: String): Profile = copy(
+        schemes = schemes.mapIndexed { i, scheme -> if (i == activeIndex) scheme.copy(name = name.trim().take(MAX_SCHEME_NAME)) else scheme },
+    )
+
+    /** Deletes the active layout. The last one stays: a game always has one. */
+    fun withoutActiveScheme(): Profile {
+        if (schemes.size < 2) return this
+        val rest = schemes.filterIndexed { i, _ -> i != activeIndex }
+        return copy(schemes = rest, activeScheme = activeIndex.coerceAtMost(rest.lastIndex))
+    }
 
     companion object {
         const val MIN_SENSITIVITY = 0.1f
         const val MAX_SENSITIVITY = 5f
+        const val MAX_SCHEME_NAME = 24
+        const val MAX_SCHEMES = 8
     }
 }
 

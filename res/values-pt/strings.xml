@@ -65,6 +65,16 @@
     <string name="editor_pinch_status">Zoom de pinça de %1$d%% do círculo. Use Passo - e Passo + para mudar e o canto para redimensionar.</string>
     <string name="editor_swipe_status">Desliza do círculo com o ponto até o círculo com a seta. Arraste a ponta da seta para mudar. Tempo define a duração.</string>
 
+    <string name="scheme_default_name">Layout %1$d</string>
+    <string name="editor_scheme_button">Layout %1$d de %2$d: %3$s</string>
+    <string name="editor_scheme_add">Novo layout</string>
+    <string name="editor_scheme_rename_button">Renomear layout</string>
+    <string name="editor_scheme_delete">Excluir layout</string>
+    <string name="editor_scheme_key">Tecla do layout</string>
+    <string name="editor_scheme_key_value">Tecla do layout: %1$s</string>
+    <string name="editor_press_scheme_key">Pressione a tecla que troca para o próximo layout.</string>
+    <string name="editor_scheme_rename">Nome do layout: %1$s. Enter salva, Esc cancela.</string>
+
     <string name="hint_on">Mapeamento ligado. %1$s abre o editor.</string>
     <string name="hint_aim">Mirando. Pressione %1$s para usar o mouse.</string>
     <string name="hint_paused">Mapeamento pausado. Pressione %1$s para retomar.</string>

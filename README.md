@@ -32,6 +32,11 @@ overlays. The mapping rules live in `core/` (plain Kotlin, no Android) and `src/
     the middle of the region and the mouse drags it with the sensitivity of this control (X and Y apart).
     Letting go of the key lifts it. The normal aim lets its finger go meanwhile and picks up again after.
     If the mouse was not aiming, holding the key switches the aim on and letting go switches it back off.
+  - *Layouts*: a profile holds one or more layouts, each a full set of controls (for example walking, driving,
+    inventory). The *layout key* (`schemeKey`, F2 when the second layout is added) switches to the next one:
+    everything the old layout held lets go, the new controls and key labels take over, and a short note with
+    the layout name shows at the top of the game (it never takes a touch). The aim state stays as it was. A game
+    always starts on its first layout. Old profiles load as one layout.
   - Mouse buttons are mapped like keys (a tap control assigned to *Left click* fires while aiming).
   - Several fingers at once with stable pointer ids: moving with the joystick while aiming and firing.
 - **Hint** at the top of the game window: which mode is on and how to open the editor. It fades by itself
@@ -80,6 +85,11 @@ pauses or resumes the mapping of the game in front. The shortcut keys never reac
    fight a scroll control for the wheel; with several controls on the wheel, the first one gets it).
    *Free look* adds a free look region: drag it over the camera area of the game, *Set key* asks for the
    key to hold (Left Alt by default), *Sens -*, *Sens +* and *Axis* work as for *Aim*.
+   *New layout* adds an empty layout and opens it; the first button of that row (*Layout 1 of 2: name*)
+   goes to the next layout to edit; *Rename layout* asks for a name (type it, Enter saves, Esc cancels);
+   *Delete layout* removes the open one (the last one cannot be deleted); *Layout key* sets the key that
+   switches layouts while playing. Up to 8 layouts. In the file, one unnamed layout is still saved as
+   `controls`; more are saved as `schemes: [{name, controls}]` and `schemeKey` (version stays 1, both read).
 4. *Keys over the game* in the settings sets how strongly the keys show on the controls while you play
    (slide to *Off* to hide them). They never take a touch and go away when you pause.
 5. *Save*. The mapping is live. Press the aim key to capture the mouse, press it again to get it back.
@@ -168,11 +178,11 @@ the app sets it back when the aim ends, the game loses the focus or the service 
 
 ```
 core/src/.../core/   Keys (key codes, hotkeys, bindings), Geometry, Control (tap, joystick, aim, free look, scroll), Gestures (timed fingers: glide, scroll, swipe, pinch),
-                     Engine (touch surface, pointer ids, handlers, KeyMapEngine), Profile,
+                     Engine (touch surface, pointer ids, handlers, KeyMapEngine), Profile (with layouts),
                      MiniJson, ProfileCodec (profile and settings files)
 src/.../             KeyMapperService (accessibility service), SessionController (what runs now),
                      TouchInjector, PointerControl, InputHider, GameWindowTracker, KeyMapperStore, ServiceEnabler,
-                     EditorOverlay, HintOverlay, LabelsOverlay, ControlLabels, BindingLabels, MainActivity, ui/ (Compose settings)
+                     EditorOverlay, HintOverlay, SchemeToast, LabelsOverlay, ControlLabels, BindingLabels, MainActivity, ui/ (Compose settings)
 etc/                 privapp permissions
 tools/typecheck.sh   compiles core and src on the host, no Android build
 ```
