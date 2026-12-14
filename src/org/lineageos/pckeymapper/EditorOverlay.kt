@@ -334,7 +334,7 @@ class EditorOverlay(
         }
 
         private fun drawLabels(canvas: Canvas, control: Control, bounds: RectF) {
-            val lines = LABEL_LAYOUTS.getValue(control.kind)(control, bounds, labels, context)
+            val lines = ControlLabels.layout(control, bounds, labels, context)
             lines.forEach { (label, x, y) -> canvas.drawText(label, x, y, text) }
         }
 
@@ -404,8 +404,6 @@ class EditorOverlay(
         data class OnControl(val id: String, val isResizing: Boolean) : Drag
     }
 
-    private data class LabelAt(val text: String, val x: Float, val y: Float)
-
     /** The look of a toolbar button. */
     private enum class ToolStyle { PLAIN, ACCENT }
 
@@ -451,29 +449,6 @@ class EditorOverlay(
             TapControl.KIND to { c, r, p -> c.drawCircle(r.centerX(), r.centerY(), r.width() / 2f, p) },
             JoystickControl.KIND to { c, r, p -> c.drawCircle(r.centerX(), r.centerY(), r.width() / 2f, p) },
             AimControl.KIND to { c, r, p -> c.drawRoundRect(r, 24f, 24f, p) },
-        )
-
-        val LABEL_LAYOUTS: Map<String, (Control, RectF, BindingLabels, Context) -> List<LabelAt>> = mapOf(
-            TapControl.KIND to { control, r, labels, ctx ->
-                val tap = control as TapControl
-                val repeat = if (tap.repeatMs > 0) " " + ctx.getString(R.string.editor_repeat_tag, tap.repeatMs) else ""
-                listOf(LabelAt(labels.of(tap.binding) + repeat, r.centerX(), r.centerY() + 8f))
-            },
-            JoystickControl.KIND to { control, r, labels, _ ->
-                val stick = control as JoystickControl
-                val reach = r.width() / 2f * 0.62f
-                listOf(
-                    LabelAt(labels.of(stick.up), r.centerX(), r.centerY() - reach),
-                    LabelAt(labels.of(stick.left), r.centerX() - reach, r.centerY() + 8f),
-                    LabelAt(labels.of(stick.down), r.centerX(), r.centerY() + reach + 16f),
-                    LabelAt(labels.of(stick.right), r.centerX() + reach, r.centerY() + 8f),
-                )
-            },
-            AimControl.KIND to { control, r, _, ctx ->
-                val aim = control as AimControl
-                val label = ctx.getString(R.string.editor_aim_label, aim.sensitivity, aim.sensitivityY)
-                listOf(LabelAt(label, r.centerX(), r.centerY()))
-            },
         )
 
         val TOUCH_HANDLERS: Map<Int, (EditorOverlay.EditorCanvas, MotionEvent) -> Unit> = mapOf(

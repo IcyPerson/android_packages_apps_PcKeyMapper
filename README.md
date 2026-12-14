@@ -25,6 +25,10 @@ overlays. The mapping rules live in `core/` (plain Kotlin, no Android) and `src/
   - Several fingers at once with stable pointer ids: moving with the joystick while aiming and firing.
 - **Hint** at the top of the game window: which mode is on and how to open the editor. It fades by itself
   and has a close button; it can be turned off in the settings.
+- **Key labels over the game**: while the mapping runs, each control shows its key on its place, as a small
+  key cap. The overlay is not touchable (`FLAG_NOT_TOUCHABLE`), so injected touches go through it. It hides
+  on pause, in the editor and when the game leaves the front. The strength is set in the app
+  (*Keys over the game*, 0 to 100 in steps of 10, 0 is off; `labelOpacity` in `settings.json`, default 70).
 - **Hide keyboard and mouse from this game** (switch on the game card, off by default, `hideInput` in the
   profile file): some games detect a physical keyboard and mouse and switch to their own controls. With it
   on, while the mapping runs, the game is told there is no keyboard or mouse and none of their events reach
@@ -52,7 +56,9 @@ pauses or resumes the mapping of the game in front. The shortcut keys never reac
    change: X, Y or both (the aim label shows `x` and `y`).
    *Repeat* (with a tap selected) turns on autofire: off, 50, 100 or 200 ms. While the key is held, the finger
    goes down and up again at that interval. `Delete` removes a control.
-4. *Save*. The mapping is live. Press the aim key to capture the mouse, press it again to get it back.
+4. *Keys over the game* in the settings sets how strongly the keys show on the controls while you play
+   (slide to *Off* to hide them). They never take a touch and go away when you pause.
+5. *Save*. The mapping is live. Press the aim key to capture the mouse, press it again to get it back.
 
 ## Technical decisions
 
@@ -135,7 +141,7 @@ core/src/.../core/   Keys (key codes, hotkeys, bindings), Geometry, Control (tap
                      MiniJson, ProfileCodec (profile and settings files)
 src/.../             KeyMapperService (accessibility service), SessionController (what runs now),
                      TouchInjector, PointerControl, InputHider, GameWindowTracker, KeyMapperStore, ServiceEnabler,
-                     EditorOverlay, HintOverlay, BindingLabels, MainActivity, ui/ (Compose settings)
+                     EditorOverlay, HintOverlay, LabelsOverlay, ControlLabels, BindingLabels, MainActivity, ui/ (Compose settings)
 etc/                 privapp permissions
 tools/typecheck.sh   compiles core and src on the host, no Android build
 ```

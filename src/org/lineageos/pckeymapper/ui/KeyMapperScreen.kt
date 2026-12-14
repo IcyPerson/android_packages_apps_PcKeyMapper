@@ -96,6 +96,7 @@ private enum class HotkeySlot { EDITOR, PAUSE }
 
 /** From this width the settings and the games sit side by side. */
 private val TWO_COLUMN_WIDTH = 980.dp
+private const val LABEL_OPACITY_STEP = 10
 private val SETTINGS_COLUMN_WIDTH = 400.dp
 private val GAME_CARD_MIN_WIDTH = 320.dp
 
@@ -143,6 +144,7 @@ fun KeyMapperScreen(
                         labels,
                         onChange = { changing = it },
                         onHintChange = { store.saveSettings(settings.copy(isHintShown = it)) },
+                        onLabelOpacityChange = { store.saveSettings(settings.copy(labelOpacity = it)) },
                     )
                     if (!isWide) GamesSection(games, Modifier.fillMaxWidth(), store, onAdd, onEdit, onExport)
                 }
@@ -211,6 +213,7 @@ private fun ShortcutsSection(
     labels: BindingLabels,
     onChange: (HotkeySlot) -> Unit,
     onHintChange: (Boolean) -> Unit,
+    onLabelOpacityChange: (Int) -> Unit,
 ) {
     SettingsSection(stringResource(R.string.hotkeys_title)) {
         HotkeyRow(Icons.Outlined.EditNote, R.string.hotkey_editor, labels.ofHotkey(settings.editorHotkey)) { onChange(HotkeySlot.EDITOR) }
@@ -225,7 +228,28 @@ private fun ShortcutsSection(
         ) {
             Switch(checked = settings.isHintShown, onCheckedChange = onHintChange)
         }
+        RowDivider()
+        LabelOpacityRow(settings.labelOpacity, onLabelOpacityChange)
     }
+}
+
+/** How strong the keys drawn over the game are, from off to full, in steps of 10. */
+@Composable
+private fun LabelOpacityRow(opacity: Int, onChange: (Int) -> Unit) {
+    val value = if (opacity == 0) stringResource(R.string.label_opacity_off) else "$opacity%"
+    SettingRow(
+        Icons.Outlined.Keyboard,
+        stringResource(R.string.label_opacity_setting),
+        value,
+        onClick = null,
+        supporting = {
+            Slider(
+                value = opacity.toFloat(),
+                onValueChange = { onChange(Math.round(it / LABEL_OPACITY_STEP) * LABEL_OPACITY_STEP) },
+                valueRange = 0f..KeymapperSettings.MAX_LABEL_OPACITY.toFloat(),
+            )
+        },
+    )
 }
 
 /** A shortcut: its name, the keys as key caps under it, and Change. */

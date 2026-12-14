@@ -52,6 +52,8 @@
     <string name="hotkey_editor">Abrir o editor</string>
     <string name="hotkey_pause">Pausar ou retomar o mapeamento</string>
     <string name="hint_setting">Mostrar a dica nos jogos</string>
+    <string name="label_opacity_setting">Teclas sobre o jogo</string>
+    <string name="label_opacity_off">Desligado</string>
     <string name="change">Mudar</string>
     <string name="hotkey_dialog_title">Novo atalho</string>
     <string name="hotkey_dialog_text">Pressione uma tecla segurando Ctrl, Alt ou Shift.</string>

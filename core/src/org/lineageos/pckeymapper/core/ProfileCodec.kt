@@ -144,6 +144,7 @@ object ProfileCodec {
             "editorHotkey" to settings.editorHotkey.encode(),
             "pauseHotkey" to settings.pauseHotkey.encode(),
             "hint" to settings.isHintShown,
+            "labelOpacity" to settings.labelOpacity,
         ),
     )
 
@@ -154,6 +155,9 @@ object ProfileCodec {
             editorHotkey = Hotkey.parse(root["editorHotkey"] as? String) ?: defaults.editorHotkey,
             pauseHotkey = Hotkey.parse(root["pauseHotkey"] as? String) ?: defaults.pauseHotkey,
             isHintShown = (root["hint"] as? Boolean) ?: defaults.isHintShown,
+            // A settings file saved before the labels existed has no value: it gets the default.
+            labelOpacity = (root["labelOpacity"] as? Number)?.toInt()
+                ?.coerceIn(0, KeymapperSettings.MAX_LABEL_OPACITY) ?: defaults.labelOpacity,
         )
     }
 }

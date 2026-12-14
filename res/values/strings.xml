@@ -52,6 +52,8 @@
     <string name="hotkey_editor">Open the editor</string>
     <string name="hotkey_pause">Pause or resume mapping</string>
     <string name="hint_setting">Show the hint in games</string>
+    <string name="label_opacity_setting">Keys over the game</string>
+    <string name="label_opacity_off">Off</string>
     <string name="change">Change</string>
     <string name="hotkey_dialog_title">New shortcut</string>
     <string name="hotkey_dialog_text">Press a key while holding Ctrl, Alt or Shift.</string>

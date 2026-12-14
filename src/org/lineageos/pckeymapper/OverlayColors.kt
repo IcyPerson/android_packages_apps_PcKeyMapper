@@ -14,6 +14,14 @@ object OverlayColors {
     val TEXT_OUTLINE: Int = Color.argb(230, 0, 0, 0)
     const val TEXT_OUTLINE_RADIUS_DP = 3
 
+    /** The key labels drawn over the game while it is played: a small dark key cap with a light edge. */
+    val LABEL_CAP: Int = Color.argb(200, 20, 20, 20)
+    val LABEL_EDGE: Int = Color.argb(110, 255, 255, 255)
+
+    /** [color] with its own alpha scaled by [percent] (0 to 100). */
+    fun withOpacity(color: Int, percent: Int): Int =
+        Color.argb(Color.alpha(color) * percent.coerceIn(0, 100) / 100, Color.red(color), Color.green(color), Color.blue(color))
+
     /** The editor's toolbar: a hairline edge, quiet button fills and their press ripple, all light on the scrim. */
     val OUTLINE: Int = Color.argb(48, 255, 255, 255)
     val BUTTON: Int = Color.argb(34, 255, 255, 255)

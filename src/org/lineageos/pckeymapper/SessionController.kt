@@ -35,6 +35,7 @@ class SessionController(private val service: KeyMapperService) {
     private val inputHider = InputHider(service)
     private val hint = HintOverlay(service)
     private val labels = BindingLabels(service)
+    private val labelsOverlay = LabelsOverlay(service, labels)
 
     private var game: ActiveGame? = null
     private var editor: EditorOverlay? = null
@@ -87,6 +88,7 @@ class SessionController(private val service: KeyMapperService) {
         handler.removeCallbacksAndMessages(null)
         closeEditorWindow()
         stopGame()
+        labelsOverlay.hide()
         inputHider.show()
         scope.cancel()
     }
@@ -113,6 +115,7 @@ class SessionController(private val service: KeyMapperService) {
         syncEditor(window)
         syncGame(window)
         syncHide()
+        syncLabels()
         handler.removeCallbacks(pollRunnable)
         if (isPollNeeded()) handler.postDelayed(pollRunnable, POLL_MS)
     }
@@ -162,6 +165,7 @@ class SessionController(private val service: KeyMapperService) {
         current.engine.releaseAll()
         syncAim()
         syncHide()
+        syncLabels()
         updateHint()
     }
 
@@ -246,6 +250,14 @@ class SessionController(private val service: KeyMapperService) {
         val current = game
         if (!isHidingInput() || current == null) return inputHider.show()
         inputHider.hide(current.window.packageName)
+    }
+
+    /** The key labels show exactly while the mapping runs (not paused, not in the editor) and are not turned off. */
+    private fun syncLabels() {
+        val current = game?.takeUnless { it.isPaused }
+        val opacity = store.settings.value.labelOpacity
+        if (current == null || opacity <= 0) return labelsOverlay.hide()
+        labelsOverlay.show(current.window, current.profile, opacity)
     }
 
     private fun updateHint() {

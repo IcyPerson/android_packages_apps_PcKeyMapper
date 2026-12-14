@@ -32,7 +32,14 @@ data class KeymapperSettings(
     val editorHotkey: Hotkey = Hotkey(MetaMasks.CTRL or MetaMasks.SHIFT, KeyCodes.K),
     val pauseHotkey: Hotkey = Hotkey(MetaMasks.CTRL or MetaMasks.SHIFT, KeyCodes.M),
     val isHintShown: Boolean = true,
-)
+    /** How strong the key labels over the game are, in percent. 0 turns them off. */
+    val labelOpacity: Int = KeymapperSettings.DEFAULT_LABEL_OPACITY,
+) {
+    companion object {
+        const val DEFAULT_LABEL_OPACITY = 70
+        const val MAX_LABEL_OPACITY = 100
+    }
+}
 
 object ControlIds {
     /** An id not used yet in the profile, like tap-3. */
