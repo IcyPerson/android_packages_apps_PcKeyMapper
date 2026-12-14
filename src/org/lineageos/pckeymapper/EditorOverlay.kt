@@ -672,8 +672,9 @@ class EditorOverlay(
             canvas.drawLine(center.x - arm, center.y, center.x + arm, center.y, paint)
             canvas.drawLine(center.x, center.y - arm, center.x, center.y + arm, paint)
             canvas.drawLine(center.x, center.y, bounds.centerX(), bounds.centerY(), paint)
-            if (skill.cancelX == null || skill.cancelY == null) return
-            val cancel = place(skill.cancelX, skill.cancelY)
+            val cancelX = skill.cancelX ?: return
+            val cancelY = skill.cancelY ?: return
+            val cancel = place(cancelX, cancelY)
             canvas.drawCircle(cancel.x, cancel.y, END_DP * density, paint)
             canvas.drawLine(cancel.x - arm, cancel.y - arm, cancel.x + arm, cancel.y + arm, paint)
             canvas.drawLine(cancel.x - arm, cancel.y + arm, cancel.x + arm, cancel.y - arm, paint)

@@ -57,7 +57,9 @@ object ControlLabels {
     private fun layoutSkill(skill: SkillControl, space: LabelSpace): List<LabelAt> {
         val r = space.bounds
         val center = space.place(skill.centerX, skill.centerY)
-        val cancelAt = if (skill.cancelX != null && skill.cancelY != null) space.place(skill.cancelX, skill.cancelY) else null
+        val cancelX = skill.cancelX
+        val cancelY = skill.cancelY
+        val cancelAt = if (cancelX != null && cancelY != null) space.place(cancelX, cancelY) else null
         val cancelName = space.context.getString(R.string.label_cancel)
         return listOfNotNull(
             keyAt(space.labels, skill.binding, r.centerX(), r.centerY() + 8f),
