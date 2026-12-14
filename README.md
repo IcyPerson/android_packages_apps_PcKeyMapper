@@ -49,7 +49,9 @@ pauses or resumes the mapping of the game in front. The shortcut keys never reac
    resize. *Set key* asks for the key of the selected control (the four directions in turn for a joystick;
    for a tap you can click a mouse button instead). *Aim key* sets the key that toggles the aim.
    *Sens -* and *Sens +* change the sensitivity of the selected aim control. The *Axis* button picks what they
-   change: X, Y or both (the aim label shows `x` and `y`). `Delete` removes a control.
+   change: X, Y or both (the aim label shows `x` and `y`).
+   *Repeat* (with a tap selected) turns on autofire: off, 50, 100 or 200 ms. While the key is held, the finger
+   goes down and up again at that interval. `Delete` removes a control.
 4. *Save*. The mapping is live. Press the aim key to capture the mouse, press it again to get it back.
 
 ## Technical decisions

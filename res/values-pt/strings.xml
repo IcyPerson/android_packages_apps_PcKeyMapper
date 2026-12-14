@@ -36,6 +36,9 @@
     <string name="editor_axis_both">Eixo: X e Y</string>
     <string name="editor_axis_x">Eixo: X</string>
     <string name="editor_axis_y">Eixo: Y</string>
+    <string name="editor_repeat_off">Repetir: desligado</string>
+    <string name="editor_repeat_ms">Repetir: %1$d ms</string>
+    <string name="editor_repeat_tag">a cada %1$d ms</string>
 
     <string name="hint_on">Mapeamento ligado. %1$s abre o editor.</string>
     <string name="hint_aim">Mirando. Pressione %1$s para usar o mouse.</string>

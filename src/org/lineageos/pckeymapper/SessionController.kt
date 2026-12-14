@@ -41,6 +41,7 @@ class SessionController(private val service: KeyMapperService) {
     private var editorPackage: String? = null
     private var pendingEditor: PendingEditor? = null
     private var isCaptured = false
+    private var isTicking = false
     private var isMouseConsumed = false
     private val swallowedKeys = mutableSetOf<Int>()
     private val dismissedHints = mutableSetOf<String>()
@@ -54,7 +55,7 @@ class SessionController(private val service: KeyMapperService) {
     private val tickRunnable = object : Runnable {
         override fun run() {
             game?.engine?.onTick(SystemClock.uptimeMillis())
-            if (isCaptured) handler.postDelayed(this, TICK_MS)
+            if (isTicking) handler.postDelayed(this, findTickMs())
         }
     }
     private val keyRoutes: List<(KeyEvent) -> Boolean> = listOf(::routeHotkey, ::routeEditor, ::routeGame)
@@ -199,16 +200,28 @@ class SessionController(private val service: KeyMapperService) {
 
     /** The mouse is consumed (and the pointer hidden) exactly while the aim is on and the mapping runs. */
     private fun syncAim() {
+        syncTick()
         val current = game
         val wantsCapture = current != null && !current.isPaused && current.engine.isAimActive
         if (wantsCapture == isCaptured) return
         isCaptured = wantsCapture
         if (wantsCapture) pointer.capture(DISPLAY_ID) else pointer.restore(DISPLAY_ID)
-        handler.removeCallbacks(tickRunnable)
-        if (wantsCapture) handler.postDelayed(tickRunnable, TICK_MS)
         syncMouseConsumed()
         updateHint()
     }
+
+    /** The tick runs while the aim idle check or an autofire tap needs it. */
+    private fun syncTick() {
+        val current = game
+        val wantsTick = current != null && !current.isPaused &&
+            (current.engine.isAimActive || current.engine.hasAutofire)
+        if (wantsTick == isTicking) return
+        isTicking = wantsTick
+        handler.removeCallbacks(tickRunnable)
+        if (wantsTick) handler.postDelayed(tickRunnable, findTickMs())
+    }
+
+    private fun findTickMs() = if (game?.engine?.hasAutofire == true) AUTOFIRE_TICK_MS else TICK_MS
 
     /** The service takes the mouse from the game while aiming, and while the hidden mouse is turned into touches. */
     private fun syncMouseConsumed() {
@@ -330,6 +343,7 @@ class SessionController(private val service: KeyMapperService) {
         const val DISPLAY_ID = 0
         const val POLL_MS = 1000L
         const val TICK_MS = 30L
+        const val AUTOFIRE_TICK_MS = 15L
         const val SCROLL_STEP = 0.08f
         const val SCROLL_MS = 40L
         const val EVENT_DEBOUNCE_MS = 120L

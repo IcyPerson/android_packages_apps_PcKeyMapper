@@ -112,22 +112,39 @@ class HeldFinger(private val env: EngineEnv) {
 
 class TapHandler(private val control: TapControl, private val env: EngineEnv) : ControlHandler {
     private val finger = HeldFinger(env)
+    private var isHeld = false
+    private var lastEdgeAt = 0L
     override val bindings = listOfNotNull(control.binding)
 
+    val isRepeating: Boolean get() = control.repeatMs > 0
+
     override fun onBinding(binding: Binding, isDown: Boolean) {
-        if (!isDown) return finger.lift()
-        if (isBlockedByAim(binding)) return
+        isHeld = isDown && !isBlockedByAim(binding)
+        if (!isHeld) return finger.lift()
+        lastEdgeAt = env.clock()
         finger.press(control.x, control.y)
+    }
+
+    /** Autofire: each half of the interval the finger changes sides, so a full down and up takes repeatMs. */
+    override fun onTick(now: Long) {
+        if (!isHeld || !isRepeating || now - lastEdgeAt < control.repeatMs / 2) return
+        lastEdgeAt = now
+        if (finger.isDown) finger.lift() else finger.press(control.x, control.y)
     }
 
     /** A mouse button only fires while the mouse is captured for aiming. */
     private fun isBlockedByAim(binding: Binding) = binding is Binding.Mouse && !env.isAimActive()
 
     override fun onAimChanged() {
-        if (control.binding is Binding.Mouse) finger.lift()
+        if (control.binding !is Binding.Mouse) return
+        isHeld = false
+        finger.lift()
     }
 
-    override fun releaseAll() = finger.lift()
+    override fun releaseAll() {
+        isHeld = false
+        finger.lift()
+    }
 }
 
 class JoystickHandler(private val control: JoystickControl, private val env: EngineEnv) : ControlHandler {
@@ -231,6 +248,9 @@ class KeyMapEngine(
 
     val isAimActive: Boolean get() = aimActive
     val hasAim: Boolean = profile.controls.any { it is AimControl }
+
+    /** A tap with autofire needs the tick even when the mouse is not aiming. */
+    val hasAutofire: Boolean = profile.controls.any { it is TapControl && it.repeatMs > 0 }
 
     fun setWindow(size: WindowSize) {
         window = size

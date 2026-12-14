@@ -54,6 +54,7 @@ class EditorOverlay(
     private var root: FrameLayout? = null
     private lateinit var status: TextView
     private lateinit var axisButton: TextView
+    private lateinit var repeatButton: TextView
     private var axis: AimAxis = AIM_AXES.first()
 
     private val isAssigning: Boolean get() = pendingSlots.isNotEmpty() || isAssigningAimKey
@@ -169,6 +170,21 @@ class EditorOverlay(
         refreshAll()
     }
 
+    /** Off, 50, 100, 200 ms, then off again. A value from an edited file that is not a step starts the cycle over. */
+    private fun cycleRepeat() {
+        val tap = selected as? TapControl ?: return refreshStatus()
+        val steps = TapControl.REPEAT_STEPS_MS
+        val next = steps[(steps.indexOf(tap.repeatMs) + 1) % steps.size]
+        profile = profile.replacedControl(tap.copy(repeatMs = next))
+        refreshAll()
+    }
+
+    private fun buildRepeatText(): String {
+        val repeat = (selected as? TapControl)?.repeatMs ?: 0
+        if (repeat == 0) return context.getString(R.string.editor_repeat_off)
+        return context.getString(R.string.editor_repeat_ms, repeat)
+    }
+
     private fun refreshAll() {
         refreshStatus()
         root?.getChildAt(0)?.invalidate()
@@ -177,6 +193,7 @@ class EditorOverlay(
     private fun refreshStatus() {
         status.text = buildStatusText()
         axisButton.setText(axis.label)
+        repeatButton.text = buildRepeatText()
     }
 
     private fun buildStatusText(): String {
@@ -209,6 +226,7 @@ class EditorOverlay(
             ),
             listOf(
                 ToolAction(axis.label, ToolStyle.PLAIN, ::cycleAxis),
+                ToolAction(R.string.editor_repeat_off, ToolStyle.PLAIN, ::cycleRepeat),
             ),
         )
         return LinearLayout(themed).apply {
@@ -221,7 +239,9 @@ class EditorOverlay(
             elevation = dp(6).toFloat()
             setPadding(dp(10), dp(10), dp(10), dp(10))
             rows.forEach { addView(buildRow(it), LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(6) }) }
-            axisButton = (getChildAt(childCount - 1) as LinearLayout).getChildAt(0) as TextView
+            val lastRow = getChildAt(childCount - 1) as LinearLayout
+            axisButton = lastRow.getChildAt(0) as TextView
+            repeatButton = lastRow.getChildAt(1) as TextView
             status.setPadding(dp(6), dp(2), dp(6), 0)
             addView(status)
         }
@@ -434,8 +454,10 @@ class EditorOverlay(
         )
 
         val LABEL_LAYOUTS: Map<String, (Control, RectF, BindingLabels, Context) -> List<LabelAt>> = mapOf(
-            TapControl.KIND to { control, r, labels, _ ->
-                listOf(LabelAt(labels.of((control as TapControl).binding), r.centerX(), r.centerY() + 8f))
+            TapControl.KIND to { control, r, labels, ctx ->
+                val tap = control as TapControl
+                val repeat = if (tap.repeatMs > 0) " " + ctx.getString(R.string.editor_repeat_tag, tap.repeatMs) else ""
+                listOf(LabelAt(labels.of(tap.binding) + repeat, r.centerX(), r.centerY() + 8f))
             },
             JoystickControl.KIND to { control, r, labels, _ ->
                 val stick = control as JoystickControl

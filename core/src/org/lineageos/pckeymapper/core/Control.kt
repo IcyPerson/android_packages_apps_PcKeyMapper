@@ -26,6 +26,8 @@ data class TapControl(
     val y: Float,
     val radius: Float = DEFAULT_RADIUS,
     val binding: Binding? = null,
+    /** While the key is held, the finger goes down and up at this interval. 0 is a single tap. */
+    val repeatMs: Int = 0,
 ) : Control {
     override val kind = KIND
     override val slots = listOf(SLOT_KEY)
@@ -48,6 +50,8 @@ data class TapControl(
         const val KIND = "tap"
         const val SLOT_KEY = "key"
         const val DEFAULT_RADIUS = 0.05f
+        const val MAX_REPEAT_MS = 1000
+        val REPEAT_STEPS_MS = listOf(0, 50, 100, 200)
     }
 }
 

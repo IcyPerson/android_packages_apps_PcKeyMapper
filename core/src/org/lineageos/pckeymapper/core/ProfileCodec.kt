@@ -18,7 +18,9 @@ object TapCodec : ControlCodec {
 
     override fun encode(control: Control): Map<String, Any?> {
         val tap = control as TapControl
-        return mapOf("x" to tap.x, "y" to tap.y, "radius" to tap.radius, "key" to tap.binding?.encode())
+        return mapOf("x" to tap.x, "y" to tap.y, "radius" to tap.radius, "key" to tap.binding?.encode(),
+            "repeatMs" to tap.repeatMs,
+        )
     }
 
     override fun decode(id: String, fields: Map<String, Any?>) = TapControl(
@@ -29,6 +31,7 @@ object TapCodec : ControlCodec {
             fields.readFloat("radius", TapControl.DEFAULT_RADIUS), Geometry.MIN_RADIUS, Geometry.MAX_RADIUS,
         ),
         binding = Binding.parse(fields["key"] as? String),
+        repeatMs = fields.readFloat("repeatMs", 0f).toInt().coerceIn(0, TapControl.MAX_REPEAT_MS),
     )
 }
 

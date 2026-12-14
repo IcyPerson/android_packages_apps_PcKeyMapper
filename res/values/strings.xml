@@ -36,6 +36,9 @@
     <string name="editor_axis_both">Axis: X and Y</string>
     <string name="editor_axis_x">Axis: X</string>
     <string name="editor_axis_y">Axis: Y</string>
+    <string name="editor_repeat_off">Repeat: off</string>
+    <string name="editor_repeat_ms">Repeat: %1$d ms</string>
+    <string name="editor_repeat_tag">every %1$d ms</string>
 
     <string name="hint_on">Key mapping on. %1$s opens the editor.</string>
     <string name="hint_aim">Aiming. Press %1$s to use the mouse.</string>
