@@ -56,6 +56,7 @@ class SessionController(private val service: KeyMapperService) {
     private val tickRunnable = object : Runnable {
         override fun run() {
             game?.engine?.onTick(SystemClock.uptimeMillis())
+            isTicking = isTicking && isTickNeeded()
             if (isTicking) handler.postDelayed(this, findTickMs())
         }
     }
@@ -214,11 +215,15 @@ class SessionController(private val service: KeyMapperService) {
         updateHint()
     }
 
-    /** The tick runs while the aim idle check, an autofire tap or a gesture needs it. */
+    /** On demand: only while a handler is active (a held autofire key, a gesture running, a finger of the aim down). */
+    private fun isTickNeeded(): Boolean {
+        val current = game ?: return false
+        return !current.isPaused && current.engine.isBusy
+    }
+
+    /** Called after every input: starts the tick when something became active, the tick itself stops when all is idle. */
     private fun syncTick() {
-        val current = game
-        val wantsTick = current != null && !current.isPaused &&
-            (current.engine.isAimActive || current.engine.needsFastTick)
+        val wantsTick = isTickNeeded()
         if (wantsTick == isTicking) return
         isTicking = wantsTick
         handler.removeCallbacks(tickRunnable)
@@ -313,6 +318,14 @@ class SessionController(private val service: KeyMapperService) {
     // Mouse (only arrives while the service consumes it: aiming, or the hidden mouse)
 
     fun onMouseEvent(event: MotionEvent) {
+        try {
+            routeMouse(event)
+        } finally {
+            syncTick()
+        }
+    }
+
+    private fun routeMouse(event: MotionEvent) {
         val current = game?.takeUnless { it.isPaused } ?: return
         if (current.engine.isAimActive) return AIM_ROUTES[event.actionMasked]?.invoke(current.engine, event) ?: Unit
         if (!current.profile.isInputHidden) return

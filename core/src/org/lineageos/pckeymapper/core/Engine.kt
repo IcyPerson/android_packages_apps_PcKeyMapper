@@ -85,6 +85,9 @@ interface ControlHandler {
     /** The mouse started or stopped aiming: whatever depends on the mouse lets go. */
     fun onAimChanged() {}
 
+    /** True while this control still needs the tick: a key held for autofire, a gesture running, a finger down. */
+    val isActive: Boolean get() = false
+
     fun releaseAll()
 }
 
@@ -123,6 +126,7 @@ class TapHandler(private val control: TapControl, private val env: EngineEnv) : 
     override val bindings = listOfNotNull(control.binding)
 
     val isRepeating: Boolean get() = control.repeatMs > 0
+    override val isActive: Boolean get() = isHeld && isRepeating
 
     override fun onBinding(binding: Binding, isDown: Boolean) {
         isHeld = isDown && !isBlockedByAim(binding)
@@ -200,6 +204,7 @@ class AimHandler(private val control: AimControl, private val env: EngineEnv) : 
     private var y = 0f
     private var lastMoveAt = 0L
     override val bindings = emptyList<Binding>()
+    override val isActive: Boolean get() = finger.isDown
 
     override fun onMouseMove(dx: Float, dy: Float) {
         val window = env.window()
@@ -255,8 +260,11 @@ class KeyMapEngine(
     val isAimActive: Boolean get() = aimActive
     val hasAim: Boolean = profile.controls.any { it is AimControl }
 
-    /** Autofire and gestures need the tick even when the mouse is not aiming. */
+    /** Autofire and gestures need the fast tick while they run. */
     val needsFastTick: Boolean = profile.controls.any { it.isTimed }
+
+    /** True while some handler needs the tick. When it is false the host can stop its timer until the next input. */
+    val isBusy: Boolean get() = handlers.any { it.isActive }
 
     /** True when a control takes the wheel: it then goes to that control instead of anywhere else. */
     val hasWheel: Boolean = handlers.any { it.takesWheel }

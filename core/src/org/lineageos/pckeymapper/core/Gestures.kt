@@ -43,6 +43,8 @@ class GestureQueue<T>(private val limit: Int = MAX_WAITING) {
 
     fun poll(): T? = waiting.removeFirstOrNull()
 
+    val isEmpty: Boolean get() = waiting.isEmpty()
+
     fun clear() = waiting.clear()
 
     companion object {
@@ -56,6 +58,7 @@ class ScrollHandler(private val control: ScrollControl, private val env: EngineE
     private var heldSign = 0
     override val bindings = listOfNotNull(control.first, control.second)
     override val takesWheel: Boolean get() = control.usesWheel
+    override val isActive: Boolean get() = glide.isRunning || heldSign != 0 || !queue.isEmpty
 
     /** +1 moves the finger down (or right): the content goes up (or left). */
     private fun signOf(binding: Binding): Int = (if (binding == control.first) 1 else -1) * reversal()
@@ -116,6 +119,7 @@ class ScrollHandler(private val control: ScrollControl, private val env: EngineE
 class SwipeHandler(private val control: SwipeControl, private val env: EngineEnv) : ControlHandler {
     private val glide = Glide(env, env.clock)
     override val bindings = listOfNotNull(control.binding)
+    override val isActive: Boolean get() = glide.isRunning
 
     override fun onBinding(binding: Binding, isDown: Boolean) {
         if (!isDown || glide.isRunning) return
@@ -135,6 +139,7 @@ class PinchHandler(private val control: PinchControl, private val env: EngineEnv
     private var heldSign = 0
     override val bindings = listOfNotNull(control.zoomIn, control.zoomOut)
     override val takesWheel: Boolean get() = control.usesWheel
+    override val isActive: Boolean get() = left.isRunning || right.isRunning || heldSign != 0 || !queue.isEmpty
 
     /** +1 zooms in (fingers apart), -1 zooms out. */
     private fun signOf(binding: Binding): Int = if (binding == control.zoomIn) 1 else -1

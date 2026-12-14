@@ -135,6 +135,13 @@ a card also gets the scheme's content color). The overlays sit over a game, so t
 each piece of text is on its own dark scrim (toolbar, hint) or has a dark outline (control labels), and the
 editor's buttons use the dark device theme. The colors are in `OverlayColors`.
 
+### The engine tick is on demand
+
+Autofire, gestures and the aim idle check run on a 15 ms tick (30 ms for aim alone). The tick starts after an
+input that made a handler active (`ControlHandler.isActive`: autofire key held, gesture running, aim finger
+down) and stops by itself when every handler is idle, so a profile with gesture controls does not wake the
+device 66 times a second while nothing happens.
+
 ### Which game is in front, and where
 
 `ActivityTaskManager.getTasks` (`REAL_GET_TASKS`): the focused, visible standard task of the default
