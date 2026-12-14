@@ -53,6 +53,8 @@ class EditorOverlay(
     private var isAssigningAimKey = false
     private var root: FrameLayout? = null
     private lateinit var status: TextView
+    private lateinit var axisButton: TextView
+    private var axis: AimAxis = AIM_AXES.first()
 
     private val isAssigning: Boolean get() = pendingSlots.isNotEmpty() || isAssigningAimKey
     private val selected: Control? get() = selectedId?.let(profile::findControl)
@@ -148,8 +150,22 @@ class EditorOverlay(
 
     private fun changeSensitivity(step: Float) {
         val aim = selected as? AimControl ?: return refreshStatus()
-        val value = (aim.sensitivity + step).coerceIn(AimControl.MIN_SENSITIVITY, AimControl.MAX_SENSITIVITY)
-        profile = profile.replacedControl(aim.copy(sensitivity = Math.round(value * 10f) / 10f))
+        profile = profile.replacedControl(
+            aim.copy(
+                sensitivity = if (axis.isX) stepSensitivity(aim.sensitivity, step) else aim.sensitivity,
+                sensitivityY = if (axis.isY) stepSensitivity(aim.sensitivityY, step) else aim.sensitivityY,
+            ),
+        )
+        refreshAll()
+    }
+
+    private fun stepSensitivity(current: Float, step: Float): Float {
+        val value = (current + step).coerceIn(AimControl.MIN_SENSITIVITY, AimControl.MAX_SENSITIVITY)
+        return Math.round(value * 10f) / 10f
+    }
+
+    private fun cycleAxis() {
+        axis = AIM_AXES[(AIM_AXES.indexOf(axis) + 1) % AIM_AXES.size]
         refreshAll()
     }
 
@@ -160,6 +176,7 @@ class EditorOverlay(
 
     private fun refreshStatus() {
         status.text = buildStatusText()
+        axisButton.setText(axis.label)
     }
 
     private fun buildStatusText(): String {
@@ -167,7 +184,7 @@ class EditorOverlay(
         return when {
             isAssigningAimKey -> context.getString(R.string.editor_press_aim_key)
             pendingSlots.isNotEmpty() -> context.getString(R.string.editor_press_key, slotName(pendingSlots.first()))
-            aim != null -> context.getString(R.string.editor_aim_sensitivity, aim.sensitivity)
+            aim != null -> context.getString(R.string.editor_aim_sensitivity, aim.sensitivity, aim.sensitivityY)
             else -> context.getString(R.string.editor_idle, labels.ofKey(profile.aimToggleKey))
         }
     }
@@ -190,6 +207,9 @@ class EditorOverlay(
                 ToolAction(R.string.editor_save, ToolStyle.ACCENT) { onSave(profile) },
                 ToolAction(R.string.editor_close, ToolStyle.PLAIN) { onClose() },
             ),
+            listOf(
+                ToolAction(axis.label, ToolStyle.PLAIN, ::cycleAxis),
+            ),
         )
         return LinearLayout(themed).apply {
             orientation = LinearLayout.VERTICAL
@@ -201,6 +221,7 @@ class EditorOverlay(
             elevation = dp(6).toFloat()
             setPadding(dp(10), dp(10), dp(10), dp(10))
             rows.forEach { addView(buildRow(it), LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(6) }) }
+            axisButton = (getChildAt(childCount - 1) as LinearLayout).getChildAt(0) as TextView
             status.setPadding(dp(6), dp(2), dp(6), 0)
             addView(status)
         }
@@ -368,11 +389,20 @@ class EditorOverlay(
     /** The look of a toolbar button. */
     private enum class ToolStyle { PLAIN, ACCENT }
 
+    /** Which sensitivity axes Sens - and Sens + change. */
+    private class AimAxis(val label: Int, val isX: Boolean, val isY: Boolean)
+
     private class ToolAction(val label: Int, val style: ToolStyle, val onClick: () -> Unit)
 
     private companion object {
         const val HANDLE_DP = 8
         const val SENSITIVITY_STEP = 0.1f
+
+        val AIM_AXES = listOf(
+            AimAxis(R.string.editor_axis_both, isX = true, isY = true),
+            AimAxis(R.string.editor_axis_x, isX = true, isY = false),
+            AimAxis(R.string.editor_axis_y, isX = false, isY = true),
+        )
         const val TOOLBAR_RADIUS_DP = 20
         const val PILL_RADIUS_DP = 18
         const val MEDIUM_WEIGHT = 500
@@ -418,7 +448,8 @@ class EditorOverlay(
                 )
             },
             AimControl.KIND to { control, r, _, ctx ->
-                val label = ctx.getString(R.string.editor_aim_label, (control as AimControl).sensitivity)
+                val aim = control as AimControl
+                val label = ctx.getString(R.string.editor_aim_label, aim.sensitivity, aim.sensitivityY)
                 listOf(LabelAt(label, r.centerX(), r.centerY()))
             },
         )

@@ -58,6 +58,9 @@ object JoystickCodec : ControlCodec {
     )
 }
 
+private fun readSensitivity(fields: Map<String, Any?>, name: String, fallback: Float): Float =
+    Geometry.clampRange(fields.readFloat(name, fallback), AimControl.MIN_SENSITIVITY, AimControl.MAX_SENSITIVITY)
+
 object AimCodec : ControlCodec {
     override val kind = AimControl.KIND
 
@@ -65,7 +68,7 @@ object AimCodec : ControlCodec {
         val aim = control as AimControl
         return mapOf(
             "left" to aim.left, "top" to aim.top, "right" to aim.right, "bottom" to aim.bottom,
-            "sensitivity" to aim.sensitivity,
+            "sensitivity" to aim.sensitivity, "sensitivityY" to aim.sensitivityY,
         )
     }
 
@@ -75,12 +78,9 @@ object AimCodec : ControlCodec {
         val right = Geometry.clampUnit(fields.readFloat("right", 0.95f))
         val bottom = Geometry.clampUnit(fields.readFloat("bottom", 0.9f))
         if (right - left < AimControl.MIN_SIDE || bottom - top < AimControl.MIN_SIDE) return null
-        return AimControl(
-            id, left, top, right, bottom,
-            Geometry.clampRange(
-                fields.readFloat("sensitivity", 1f), AimControl.MIN_SENSITIVITY, AimControl.MAX_SENSITIVITY,
-            ),
-        )
+        val sensitivity = readSensitivity(fields, "sensitivity", 1f)
+        // A profile saved before the axes were split has no sensitivityY: it keeps the one value for both.
+        return AimControl(id, left, top, right, bottom, sensitivity, readSensitivity(fields, "sensitivityY", sensitivity))
     }
 }
 

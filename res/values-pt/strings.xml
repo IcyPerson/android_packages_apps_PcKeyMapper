@@ -31,8 +31,11 @@
     <string name="editor_idle">Arraste para mover e puxe o canto para redimensionar. Tecla da mira: %1$s.</string>
     <string name="editor_press_key">Pressione a tecla para %1$s.</string>
     <string name="editor_press_aim_key">Pressione a tecla que liga e desliga a mira.</string>
-    <string name="editor_aim_sensitivity">Sensibilidade da mira %1$.1f. Use Sens - e Sens + para mudar.</string>
-    <string name="editor_aim_label">Mira x%1$.1f</string>
+    <string name="editor_aim_sensitivity">Sensibilidade da mira x%1$.1f, y%2$.1f. Use Eixo, Sens - e Sens + para mudar.</string>
+    <string name="editor_aim_label">Mira x%1$.1f / y%2$.1f</string>
+    <string name="editor_axis_both">Eixo: X e Y</string>
+    <string name="editor_axis_x">Eixo: X</string>
+    <string name="editor_axis_y">Eixo: Y</string>
 
     <string name="hint_on">Mapeamento ligado. %1$s abre o editor.</string>
     <string name="hint_aim">Mirando. Pressione %1$s para usar o mouse.</string>

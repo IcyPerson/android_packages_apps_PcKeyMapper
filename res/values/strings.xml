@@ -31,8 +31,11 @@
     <string name="editor_idle">Drag to move, drag the corner to resize. Aim key: %1$s.</string>
     <string name="editor_press_key">Press the key for %1$s.</string>
     <string name="editor_press_aim_key">Press the key that turns aiming on and off.</string>
-    <string name="editor_aim_sensitivity">Aim sensitivity %1$.1f. Use Sens - and Sens + to change it.</string>
-    <string name="editor_aim_label">Aim x%1$.1f</string>
+    <string name="editor_aim_sensitivity">Aim sensitivity x%1$.1f, y%2$.1f. Use Axis, Sens - and Sens + to change it.</string>
+    <string name="editor_aim_label">Aim x%1$.1f / y%2$.1f</string>
+    <string name="editor_axis_both">Axis: X and Y</string>
+    <string name="editor_axis_x">Axis: X</string>
+    <string name="editor_axis_y">Axis: Y</string>
 
     <string name="hint_on">Key mapping on. %1$s opens the editor.</string>
     <string name="hint_aim">Aiming. Press %1$s to use the mouse.</string>

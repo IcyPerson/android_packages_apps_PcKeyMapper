@@ -182,9 +182,10 @@ class AimHandler(private val control: AimControl, private val env: EngineEnv) : 
         val window = env.window()
         if (window.isEmpty) return
         if (!finger.isDown && !startAtCenter()) return
-        val gain = control.sensitivity * env.sensitivity
-        x += dx * gain / window.width
-        y += dy * gain / window.height
+        val gainX = control.sensitivity * env.sensitivity
+        val gainY = control.sensitivityY * env.sensitivity
+        x += dx * gainX / window.width
+        y += dy * gainY / window.height
         lastMoveAt = env.clock()
         if (isOutsideRegion()) return finger.lift()
         finger.moveTo(x, y)

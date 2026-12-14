@@ -113,6 +113,7 @@ data class AimControl(
     val right: Float,
     val bottom: Float,
     val sensitivity: Float = 1f,
+    val sensitivityY: Float = sensitivity,
 ) : Control {
     override val kind = KIND
     override val slots = emptyList<String>()

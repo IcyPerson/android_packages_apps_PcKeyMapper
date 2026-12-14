@@ -48,7 +48,8 @@ pauses or resumes the mapping of the game in front. The shortcut keys never reac
 3. *Joystick*, *Tap* and *Aim* add a control. Drag it over the game's button or stick, drag the corner to
    resize. *Set key* asks for the key of the selected control (the four directions in turn for a joystick;
    for a tap you can click a mouse button instead). *Aim key* sets the key that toggles the aim.
-   *Sens -* and *Sens +* change the sensitivity of the selected aim control. `Delete` removes a control.
+   *Sens -* and *Sens +* change the sensitivity of the selected aim control. The *Axis* button picks what they
+   change: X, Y or both (the aim label shows `x` and `y`). `Delete` removes a control.
 4. *Save*. The mapping is live. Press the aim key to capture the mouse, press it again to get it back.
 
 ## Technical decisions
