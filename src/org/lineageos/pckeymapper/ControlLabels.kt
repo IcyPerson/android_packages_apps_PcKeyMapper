@@ -6,6 +6,7 @@ import org.lineageos.pckeymapper.core.AimControl
 import org.lineageos.pckeymapper.core.Binding
 import org.lineageos.pckeymapper.core.Control
 import org.lineageos.pckeymapper.core.JoystickControl
+import org.lineageos.pckeymapper.core.ScrollControl
 import org.lineageos.pckeymapper.core.TapControl
 
 /**
@@ -44,5 +45,28 @@ object ControlLabels {
             val label = ctx.getString(R.string.editor_aim_label, aim.sensitivity, aim.sensitivityY)
             listOf(LabelAt(label, r.centerX(), r.centerY(), cap = null))
         },
+        ScrollControl.KIND to { control, r, labels, ctx -> layoutScroll(control as ScrollControl, r, labels, ctx) },
     )
+
+    /** The first key sits at the top (or left) end, the second at the other; reversed swaps them. */
+    private fun layoutScroll(scroll: ScrollControl, r: RectF, labels: BindingLabels, ctx: Context): List<LabelAt> {
+        val arrows = if (scroll.isHorizontal) "\u2190" to "\u2192" else "\u2191" to "\u2193"
+        val (startKey, endKey) = if (scroll.isReversed) scroll.second to scroll.first else scroll.first to scroll.second
+        val (startAt, endAt, wheelAt) = if (scroll.isHorizontal) {
+            Triple(r.left - 30f to r.centerY() + 8f, r.right + 30f to r.centerY() + 8f, r.centerX() to r.top - 14f)
+        } else {
+            Triple(r.centerX() to r.top - 8f, r.centerX() to r.bottom + 22f, r.right + 40f to r.centerY() + 8f)
+        }
+        val wheel = ctx.getString(R.string.label_wheel)
+        return listOfNotNull(
+            arrowKeyAt(labels, arrows.first, startKey, startAt),
+            arrowKeyAt(labels, arrows.second, endKey, endAt),
+            LabelAt(wheel, wheelAt.first, wheelAt.second).takeIf { scroll.usesWheel },
+        )
+    }
+
+    private fun arrowKeyAt(labels: BindingLabels, arrow: String, key: Binding.Key?, at: Pair<Float, Float>): LabelAt {
+        val name = arrow + " " + labels.of(key)
+        return LabelAt(name, at.first, at.second, name.takeIf { key != null })
+    }
 }

@@ -17,10 +17,13 @@
     <string name="slot_left">Esquerda</string>
     <string name="slot_down">Baixo</string>
     <string name="slot_right">Direita</string>
+    <string name="slot_scroll_first">rolar para cima ou esquerda</string>
+    <string name="slot_scroll_second">rolar para baixo ou direita</string>
 
     <string name="editor_add_tap">Toque</string>
     <string name="editor_add_joystick">Direcional</string>
     <string name="editor_add_aim">Mira</string>
+    <string name="editor_add_scroll">Rolagem</string>
     <string name="editor_assign">Definir tecla</string>
     <string name="editor_delete">Excluir</string>
     <string name="editor_aim_key">Tecla da mira</string>
@@ -39,6 +42,16 @@
     <string name="editor_repeat_off">Repetir: desligado</string>
     <string name="editor_repeat_ms">Repetir: %1$d ms</string>
     <string name="editor_repeat_tag">a cada %1$d ms</string>
+    <string name="editor_step_down">Passo -</string>
+    <string name="editor_step_up">Passo +</string>
+    <string name="editor_direction_vertical">Direção: vertical</string>
+    <string name="editor_direction_vertical_reversed">Direção: vertical, invertida</string>
+    <string name="editor_direction_horizontal">Direção: horizontal</string>
+    <string name="editor_direction_horizontal_reversed">Direção: horizontal, invertida</string>
+    <string name="editor_wheel_on">Roda: ligada</string>
+    <string name="editor_wheel_off">Roda: desligada</string>
+    <string name="editor_scroll_status">Rolagem de %1$d%% da janela. Use Passo - e Passo + ou o canto para mudar.</string>
+    <string name="label_wheel">Roda</string>
 
     <string name="hint_on">Mapeamento ligado. %1$s abre o editor.</string>
     <string name="hint_aim">Mirando. Pressione %1$s para usar o mouse.</string>

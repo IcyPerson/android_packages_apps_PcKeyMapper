@@ -61,6 +61,31 @@ object JoystickCodec : ControlCodec {
     )
 }
 
+object ScrollCodec : ControlCodec {
+    override val kind = ScrollControl.KIND
+
+    override fun encode(control: Control): Map<String, Any?> {
+        val scroll = control as ScrollControl
+        return mapOf(
+            "x" to scroll.x, "y" to scroll.y, "step" to scroll.step,
+            "horizontal" to scroll.isHorizontal, "reversed" to scroll.isReversed,
+            "first" to scroll.first?.encode(), "second" to scroll.second?.encode(), "wheel" to scroll.usesWheel,
+        )
+    }
+
+    override fun decode(id: String, fields: Map<String, Any?>) = ScrollControl(
+        id = id,
+        x = Geometry.clampUnit(fields.readFloat("x", 0.5f)),
+        y = Geometry.clampUnit(fields.readFloat("y", 0.5f)),
+        step = ScrollControl.roundStep(fields.readFloat("step", ScrollControl.DEFAULT_STEP)),
+        isHorizontal = fields["horizontal"] as? Boolean ?: false,
+        isReversed = fields["reversed"] as? Boolean ?: false,
+        first = fields.readKey("first"),
+        second = fields.readKey("second"),
+        usesWheel = fields["wheel"] as? Boolean ?: true,
+    )
+}
+
 private fun readSensitivity(fields: Map<String, Any?>, name: String, fallback: Float): Float =
     Geometry.clampRange(fields.readFloat(name, fallback), AimControl.MIN_SENSITIVITY, AimControl.MAX_SENSITIVITY)
 
@@ -90,7 +115,7 @@ object AimCodec : ControlCodec {
 /** Profile and settings files. A file that does not parse gives null, never a half profile. */
 object ProfileCodec {
     const val VERSION = 1
-    private val CODECS: Map<String, ControlCodec> = listOf(TapCodec, JoystickCodec, AimCodec).associateBy { it.kind }
+    private val CODECS: Map<String, ControlCodec> = listOf(TapCodec, JoystickCodec, AimCodec, ScrollCodec).associateBy { it.kind }
 
     fun encode(profile: Profile): String = MiniJson.write(
         mapOf(

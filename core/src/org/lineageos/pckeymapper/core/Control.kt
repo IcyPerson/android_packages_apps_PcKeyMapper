@@ -12,6 +12,9 @@ sealed interface Control {
     /** Names of the bindings the editor asks for, in order. */
     val slots: List<String>
 
+    /** True when the control moves fingers over time (autofire, gestures), so the engine needs a fast tick. */
+    val isTimed: Boolean get() = false
+
     fun createHandler(env: EngineEnv): ControlHandler
     fun findBounds(window: WindowSize): PxRect
     fun moved(dx: Float, dy: Float): Control
@@ -31,6 +34,7 @@ data class TapControl(
 ) : Control {
     override val kind = KIND
     override val slots = listOf(SLOT_KEY)
+    override val isTimed: Boolean get() = repeatMs > 0
 
     override fun createHandler(env: EngineEnv): ControlHandler = TapHandler(this, env)
 
@@ -147,5 +151,80 @@ data class AimControl(
         const val MIN_SIDE = 0.1f
         const val MIN_SENSITIVITY = 0.1f
         const val MAX_SENSITIVITY = 5f
+    }
+}
+
+/**
+ * A scroll at a point: a short drag of one finger, centered on the point, along one axis. Two keys and/or
+ * the mouse wheel start it; a key held keeps scrolling. [step] is the length of one scroll, as a fraction of
+ * the short side of the window.
+ */
+data class ScrollControl(
+    override val id: String,
+    val x: Float,
+    val y: Float,
+    val step: Float = DEFAULT_STEP,
+    val isHorizontal: Boolean = false,
+    /** Turns both keys and the wheel around: the first key scrolls down (or right). */
+    val isReversed: Boolean = false,
+    /** Scrolls up, or left when [isHorizontal]. */
+    val first: Binding.Key? = null,
+    /** Scrolls down, or right when [isHorizontal]. */
+    val second: Binding.Key? = null,
+    val usesWheel: Boolean = true,
+) : Control {
+    override val kind = KIND
+    override val slots = listOf(SLOT_FIRST, SLOT_SECOND)
+    override val isTimed: Boolean get() = true
+
+    override fun createHandler(env: EngineEnv): ControlHandler = ScrollHandler(this, env)
+
+    override fun findBounds(window: WindowSize): PxRect {
+        val cx = x * window.width
+        val cy = y * window.height
+        val pad = PAD * window.shortSide
+        val half = maxOf(step * window.shortSide / 2f, pad)
+        if (isHorizontal) return PxRect(cx - half, cy - pad, cx + half, cy + pad)
+        return PxRect(cx - pad, cy - half, cx + pad, cy + half)
+    }
+
+    override fun moved(dx: Float, dy: Float) =
+        copy(x = Geometry.clampUnit(x + dx), y = Geometry.clampUnit(y + dy))
+
+    /** The corner handle sits at half a step from the point along the axis. */
+    override fun resizedTo(px: Float, py: Float, window: WindowSize): Control {
+        val reach = if (isHorizontal) px - x * window.width else py - y * window.height
+        return copy(step = roundStep(2f * Math.abs(reach) / window.shortSide))
+    }
+
+    override fun findBinding(slot: String): Binding? = if (slot == SLOT_FIRST) first else second
+
+    override fun withBinding(slot: String, binding: Binding?): Control {
+        val key = binding as? Binding.Key
+        return if (slot == SLOT_FIRST) copy(first = key) else copy(second = key)
+    }
+
+    fun steppedBy(delta: Float) = copy(step = roundStep(step + delta))
+
+    /** Cycles vertical, vertical reversed, horizontal, horizontal reversed. */
+    fun withNextDirection(): ScrollControl {
+        val next = DIRECTIONS[(DIRECTIONS.indexOf(isHorizontal to isReversed) + 1) % DIRECTIONS.size]
+        return copy(isHorizontal = next.first, isReversed = next.second)
+    }
+
+    fun withWheelToggled() = copy(usesWheel = !usesWheel)
+
+    companion object {
+        const val KIND = "scroll"
+        const val SLOT_FIRST = "first"
+        const val SLOT_SECOND = "second"
+        const val DEFAULT_STEP = 0.2f
+        const val MIN_STEP = 0.06f
+        const val MAX_STEP = 0.6f
+        const val STEP_DELTA = 0.02f
+        private const val PAD = 0.035f
+        private val DIRECTIONS = listOf(false to false, false to true, true to false, true to true)
+
+        fun roundStep(value: Float): Float = Math.round(Geometry.clampRange(value, MIN_STEP, MAX_STEP) * 100f) / 100f
     }
 }

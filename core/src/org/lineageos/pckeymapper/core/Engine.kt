@@ -76,6 +76,12 @@ interface ControlHandler {
     fun onMouseMove(dx: Float, dy: Float) {}
     fun onTick(now: Long) {}
 
+    /** True when this control takes the mouse wheel. */
+    val takesWheel: Boolean get() = false
+
+    /** The wheel turned: [vertical] and [horizontal] are the scroll axes of the event (positive is up and right). */
+    fun onWheel(vertical: Float, horizontal: Float) {}
+
     /** The mouse started or stopped aiming: whatever depends on the mouse lets go. */
     fun onAimChanged() {}
 
@@ -249,8 +255,11 @@ class KeyMapEngine(
     val isAimActive: Boolean get() = aimActive
     val hasAim: Boolean = profile.controls.any { it is AimControl }
 
-    /** A tap with autofire needs the tick even when the mouse is not aiming. */
-    val hasAutofire: Boolean = profile.controls.any { it is TapControl && it.repeatMs > 0 }
+    /** Autofire and gestures need the tick even when the mouse is not aiming. */
+    val needsFastTick: Boolean = profile.controls.any { it.isTimed }
+
+    /** True when a control takes the wheel: it then goes to that control instead of anywhere else. */
+    val hasWheel: Boolean = handlers.any { it.takesWheel }
 
     fun setWindow(size: WindowSize) {
         window = size
@@ -284,6 +293,11 @@ class KeyMapEngine(
         if (!isDown) held.remove(binding)
         if (!isRepeat) targets.forEach { it.onBinding(binding, isDown) }
         return true
+    }
+
+    /** The wheel goes to the first control that takes it, and only to that one. */
+    fun onWheel(vertical: Float, horizontal: Float) {
+        handlers.firstOrNull { it.takesWheel }?.onWheel(vertical, horizontal)
     }
 
     fun onMouseMove(dx: Float, dy: Float) {

@@ -17,10 +17,13 @@
     <string name="slot_left">Left</string>
     <string name="slot_down">Down</string>
     <string name="slot_right">Right</string>
+    <string name="slot_scroll_first">scrolling up or left</string>
+    <string name="slot_scroll_second">scrolling down or right</string>
 
     <string name="editor_add_tap">Tap</string>
     <string name="editor_add_joystick">Joystick</string>
     <string name="editor_add_aim">Aim</string>
+    <string name="editor_add_scroll">Scroll</string>
     <string name="editor_assign">Set key</string>
     <string name="editor_delete">Delete</string>
     <string name="editor_aim_key">Aim key</string>
@@ -39,6 +42,16 @@
     <string name="editor_repeat_off">Repeat: off</string>
     <string name="editor_repeat_ms">Repeat: %1$d ms</string>
     <string name="editor_repeat_tag">every %1$d ms</string>
+    <string name="editor_step_down">Step -</string>
+    <string name="editor_step_up">Step +</string>
+    <string name="editor_direction_vertical">Direction: vertical</string>
+    <string name="editor_direction_vertical_reversed">Direction: vertical, reversed</string>
+    <string name="editor_direction_horizontal">Direction: horizontal</string>
+    <string name="editor_direction_horizontal_reversed">Direction: horizontal, reversed</string>
+    <string name="editor_wheel_on">Wheel: on</string>
+    <string name="editor_wheel_off">Wheel: off</string>
+    <string name="editor_scroll_status">Scroll of %1$d%% of the window. Use Step - and Step + or the corner to change it.</string>
+    <string name="label_wheel">Wheel</string>
 
     <string name="hint_on">Key mapping on. %1$s opens the editor.</string>
     <string name="hint_aim">Aiming. Press %1$s to use the mouse.</string>

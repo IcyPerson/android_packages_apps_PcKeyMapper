@@ -21,6 +21,9 @@ overlays. The mapping rules live in `core/` (plain Kotlin, no Android) and `src/
     diagonals included.
   - *Aim*: the mouse drags a finger inside a region, with a sensitivity. The aim key (default `F1`,
     per profile) switches between aim mode (mouse captured, pointer hidden) and the normal mouse.
+  - *Scroll*: a short drag of one finger, centered on a point, along one axis. Two keys (up or left, down or
+    right) and the mouse wheel start it; a held key keeps scrolling. The length of one scroll (*Step*), the
+    axis and its reversal (*Direction*) and whether the wheel takes part (*Wheel*) are set in the editor.
   - Mouse buttons are mapped like keys (a tap control assigned to *Left click* fires while aiming).
   - Several fingers at once with stable pointer ids: moving with the joystick while aiming and firing.
 - **Hint** at the top of the game window: which mode is on and how to open the editor. It fades by itself
@@ -56,6 +59,10 @@ pauses or resumes the mapping of the game in front. The shortcut keys never reac
    change: X, Y or both (the aim label shows `x` and `y`).
    *Repeat* (with a tap selected) turns on autofire: off, 50, 100 or 200 ms. While the key is held, the finger
    goes down and up again at that interval. `Delete` removes a control.
+   *Scroll* adds a scroll control: drag it to the place to scroll (a list, a map), *Set key* asks for the two
+   keys, *Step -* and *Step +* (or the corner) change how far it scrolls, *Direction* picks vertical or
+   horizontal and whether it is reversed, *Wheel* lets the mouse wheel scroll there. With no scroll control
+   the wheel keeps doing what it did (a short swipe at the pointer while the mouse is hidden).
 4. *Keys over the game* in the settings sets how strongly the keys show on the controls while you play
    (slide to *Off* to hide them). They never take a touch and go away when you pause.
 5. *Save*. The mapping is live. Press the aim key to capture the mouse, press it again to get it back.
@@ -136,7 +143,7 @@ the app sets it back when the aim ends, the game loses the focus or the service 
 ## Files
 
 ```
-core/src/.../core/   Keys (key codes, hotkeys, bindings), Geometry, Control (tap, joystick, aim),
+core/src/.../core/   Keys (key codes, hotkeys, bindings), Geometry, Control (tap, joystick, aim, scroll), Gestures (timed fingers: glide, scroll),
                      Engine (touch surface, pointer ids, handlers, KeyMapEngine), Profile,
                      MiniJson, ProfileCodec (profile and settings files)
 src/.../             KeyMapperService (accessibility service), SessionController (what runs now),
@@ -155,7 +162,7 @@ the androidx jars and the framework jar of an earlier build (`out/soong/.interme
 ## Limits
 
 - Needs the accessibility service on. Some games or anti-cheat checks look at it.
-- One display (the default one). The mouse wheel is not mapped (except as a swipe with the mouse hidden).
+- One display (the default one). The wheel only reaches the mapping while the mouse is aiming or hidden from the game; a scroll control then takes it, and without one it is a short swipe at the pointer (mouse hidden only).
 - Injected touches go to whatever is under the finger: a window of another app over the game would get them.
 - With the keyboard and mouse hidden, the mouse turns into one finger outside aim: left button = touch (click = tap, drag = swipe), wheel = a short swipe at the pointer. The other buttons do nothing outside aim.
 - The pointer is hidden only with the frameworks/base commit; without it the cursor stays visible.

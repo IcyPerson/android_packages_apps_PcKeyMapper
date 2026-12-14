@@ -214,18 +214,18 @@ class SessionController(private val service: KeyMapperService) {
         updateHint()
     }
 
-    /** The tick runs while the aim idle check or an autofire tap needs it. */
+    /** The tick runs while the aim idle check, an autofire tap or a gesture needs it. */
     private fun syncTick() {
         val current = game
         val wantsTick = current != null && !current.isPaused &&
-            (current.engine.isAimActive || current.engine.hasAutofire)
+            (current.engine.isAimActive || current.engine.needsFastTick)
         if (wantsTick == isTicking) return
         isTicking = wantsTick
         handler.removeCallbacks(tickRunnable)
         if (wantsTick) handler.postDelayed(tickRunnable, findTickMs())
     }
 
-    private fun findTickMs() = if (game?.engine?.hasAutofire == true) AUTOFIRE_TICK_MS else TICK_MS
+    private fun findTickMs() = if (game?.engine?.needsFastTick == true) AUTOFIRE_TICK_MS else TICK_MS
 
     /** The service takes the mouse from the game while aiming, and while the hidden mouse is turned into touches. */
     private fun syncMouseConsumed() {
@@ -340,8 +340,12 @@ class SessionController(private val service: KeyMapperService) {
         game.engine.mouseTouchUp()
     }
 
-    /** The wheel is a short swipe at the pointer: up on the wheel drags the finger down, like a touch scroll. */
+    /**
+     * A scroll control takes the wheel when the profile has one. Otherwise the wheel is a short swipe at the
+     * pointer: up on the wheel drags the finger down, like a touch scroll.
+     */
     private fun scrollMouse(game: ActiveGame, event: MotionEvent) {
+        if (game.engine.hasWheel) return game.engine.onWheel(wheelOf(event), event.getAxisValue(MotionEvent.AXIS_HSCROLL))
         val axis = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (axis == 0f || game.engine.isMouseTouching) return
         val (x, y) = fractionOf(game, event)
@@ -361,6 +365,8 @@ class SessionController(private val service: KeyMapperService) {
         const val EVENT_DEBOUNCE_MS = 120L
         const val PENDING_MS = 20_000L
 
+        fun wheelOf(event: MotionEvent) = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+
         fun findSize(window: GameWindow) =
             WindowSize(window.bounds.width().toFloat(), window.bounds.height().toFloat())
 
@@ -374,6 +380,7 @@ class SessionController(private val service: KeyMapperService) {
             MotionEvent.ACTION_MOVE to { engine, e -> engine.onMouseMove(e.getAxisValue(MotionEvent.AXIS_RELATIVE_X), e.getAxisValue(MotionEvent.AXIS_RELATIVE_Y)) },
             MotionEvent.ACTION_BUTTON_PRESS to { engine, e -> engine.onMouseButton(e.actionButton, true) },
             MotionEvent.ACTION_BUTTON_RELEASE to { engine, e -> engine.onMouseButton(e.actionButton, false) },
+            MotionEvent.ACTION_SCROLL to { engine, e -> engine.onWheel(wheelOf(e), e.getAxisValue(MotionEvent.AXIS_HSCROLL)) },
         )
 
         private val TOUCH_ROUTES: Map<Int, (SessionController, ActiveGame, MotionEvent) -> Unit> = mapOf(

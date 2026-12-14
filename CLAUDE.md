@@ -9,7 +9,7 @@
   Portuguese one. Tables and strategy objects over if/else chains: `ControlCodec`s, `Control` subclasses
   (each knows its bounds, move, resize, slots and handler), `HOTKEY_ACTIONS`, `MOUSE_ROUTES`,
   `keyRoutes`, `SHAPES`, `LABEL_LAYOUTS`, `TOUCH_HANDLERS`.
-- A new control kind: a `Control` subclass in `core/Control.kt` (with a handler in `Engine.kt`), a
+- A new control kind: a `Control` subclass in `core/Control.kt` (with a handler in `Engine.kt`, or in `Gestures.kt` when it moves fingers over time; it then sets `isTimed`), a
   `ControlCodec` in `ProfileCodec.kt`, a builder in `ControlFactory`, and entries in the editor's `SHAPES`
   and `LABEL_LAYOUTS`.
 - Input design (README, "Technical decisions"): touches by `InputManager.injectInputEvent`; keys and mouse

@@ -27,6 +27,7 @@ import org.lineageos.pckeymapper.core.JoystickControl
 import org.lineageos.pckeymapper.core.MouseButtons
 import org.lineageos.pckeymapper.core.Profile
 import org.lineageos.pckeymapper.core.PxRect
+import org.lineageos.pckeymapper.core.ScrollControl
 import org.lineageos.pckeymapper.core.TapControl
 import org.lineageos.pckeymapper.core.WindowSize
 
@@ -53,8 +54,7 @@ class EditorOverlay(
     private var isAssigningAimKey = false
     private var root: FrameLayout? = null
     private lateinit var status: TextView
-    private lateinit var axisButton: TextView
-    private lateinit var repeatButton: TextView
+    private val buttons = mutableMapOf<String, TextView>()
     private var axis: AimAxis = AIM_AXES.first()
 
     private val isAssigning: Boolean get() = pendingSlots.isNotEmpty() || isAssigningAimKey
@@ -179,6 +179,37 @@ class EditorOverlay(
         refreshAll()
     }
 
+    private fun changeStep(sign: Float) {
+        val control = selected ?: return refreshStatus()
+        val stepper = STEPPERS[control.kind] ?: return refreshStatus()
+        profile = profile.replacedControl(stepper(control, sign))
+        refreshAll()
+    }
+
+    private fun cycleDirection() {
+        val control = selected ?: return refreshStatus()
+        val cycler = DIRECTION_CYCLERS[control.kind] ?: return refreshStatus()
+        profile = profile.replacedControl(cycler(control))
+        refreshAll()
+    }
+
+    private fun toggleWheel() {
+        val control = selected ?: return refreshStatus()
+        val toggler = WHEEL_TOGGLERS[control.kind] ?: return refreshStatus()
+        profile = profile.replacedControl(toggler(control))
+        refreshAll()
+    }
+
+    private fun buildDirectionText(): String {
+        val scroll = selected as? ScrollControl ?: ScrollControl("", 0f, 0f)
+        return context.getString(DIRECTION_NAMES.getValue(scroll.isHorizontal to scroll.isReversed))
+    }
+
+    private fun buildWheelText(): String {
+        val usesWheel = (selected as? ScrollControl)?.usesWheel ?: true
+        return context.getString(if (usesWheel) R.string.editor_wheel_on else R.string.editor_wheel_off)
+    }
+
     private fun buildRepeatText(): String {
         val repeat = (selected as? TapControl)?.repeatMs ?: 0
         if (repeat == 0) return context.getString(R.string.editor_repeat_off)
@@ -192,16 +223,17 @@ class EditorOverlay(
 
     private fun refreshStatus() {
         status.text = buildStatusText()
-        axisButton.setText(axis.label)
-        repeatButton.text = buildRepeatText()
+        buttons.forEach { (key, view) -> BUTTON_TEXTS[key]?.let { view.text = it(this) } }
     }
 
     private fun buildStatusText(): String {
         val aim = selected as? AimControl
+        val kindStatus = selected?.let { STATUS_TEXTS[it.kind]?.invoke(it, context) }
         return when {
             isAssigningAimKey -> context.getString(R.string.editor_press_aim_key)
             pendingSlots.isNotEmpty() -> context.getString(R.string.editor_press_key, slotName(pendingSlots.first()))
             aim != null -> context.getString(R.string.editor_aim_sensitivity, aim.sensitivity, aim.sensitivityY)
+            kindStatus != null -> kindStatus
             else -> context.getString(R.string.editor_idle, labels.ofKey(profile.aimToggleKey))
         }
     }
@@ -214,19 +246,26 @@ class EditorOverlay(
                 ToolAction(R.string.editor_add_tap, ToolStyle.PLAIN) { addControl(TapControl.KIND) },
                 ToolAction(R.string.editor_add_joystick, ToolStyle.PLAIN) { addControl(JoystickControl.KIND) },
                 ToolAction(R.string.editor_add_aim, ToolStyle.PLAIN) { addControl(AimControl.KIND) },
-                ToolAction(R.string.editor_assign, ToolStyle.PLAIN, ::startAssigning),
-                ToolAction(R.string.editor_delete, ToolStyle.PLAIN, ::deleteSelected),
+                ToolAction(R.string.editor_add_scroll, ToolStyle.PLAIN) { addControl(ScrollControl.KIND) },
             ),
             listOf(
-                ToolAction(R.string.editor_aim_key, ToolStyle.PLAIN, ::startAimKey),
-                ToolAction(R.string.editor_sensitivity_down, ToolStyle.PLAIN) { changeSensitivity(-SENSITIVITY_STEP) },
-                ToolAction(R.string.editor_sensitivity_up, ToolStyle.PLAIN) { changeSensitivity(SENSITIVITY_STEP) },
+                ToolAction(R.string.editor_assign, ToolStyle.PLAIN, onClick = ::startAssigning),
+                ToolAction(R.string.editor_delete, ToolStyle.PLAIN, onClick = ::deleteSelected),
+                ToolAction(R.string.editor_aim_key, ToolStyle.PLAIN, onClick = ::startAimKey),
                 ToolAction(R.string.editor_save, ToolStyle.ACCENT) { onSave(profile) },
                 ToolAction(R.string.editor_close, ToolStyle.PLAIN) { onClose() },
             ),
             listOf(
-                ToolAction(axis.label, ToolStyle.PLAIN, ::cycleAxis),
-                ToolAction(R.string.editor_repeat_off, ToolStyle.PLAIN, ::cycleRepeat),
+                ToolAction(R.string.editor_sensitivity_down, ToolStyle.PLAIN) { changeSensitivity(-SENSITIVITY_STEP) },
+                ToolAction(R.string.editor_sensitivity_up, ToolStyle.PLAIN) { changeSensitivity(SENSITIVITY_STEP) },
+                ToolAction(axis.label, ToolStyle.PLAIN, KEY_AXIS, ::cycleAxis),
+                ToolAction(R.string.editor_repeat_off, ToolStyle.PLAIN, KEY_REPEAT, ::cycleRepeat),
+            ),
+            listOf(
+                ToolAction(R.string.editor_step_down, ToolStyle.PLAIN) { changeStep(-1f) },
+                ToolAction(R.string.editor_step_up, ToolStyle.PLAIN) { changeStep(1f) },
+                ToolAction(R.string.editor_direction_vertical, ToolStyle.PLAIN, KEY_DIRECTION, ::cycleDirection),
+                ToolAction(R.string.editor_wheel_on, ToolStyle.PLAIN, KEY_WHEEL, ::toggleWheel),
             ),
         )
         return LinearLayout(themed).apply {
@@ -239,9 +278,6 @@ class EditorOverlay(
             elevation = dp(6).toFloat()
             setPadding(dp(10), dp(10), dp(10), dp(10))
             rows.forEach { addView(buildRow(it), LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(6) }) }
-            val lastRow = getChildAt(childCount - 1) as LinearLayout
-            axisButton = lastRow.getChildAt(0) as TextView
-            repeatButton = lastRow.getChildAt(1) as TextView
             status.setPadding(dp(6), dp(2), dp(6), 0)
             addView(status)
         }
@@ -271,7 +307,7 @@ class EditorOverlay(
             setPadding(dp(14), dp(8), dp(14), dp(8))
             background = RippleDrawable(ColorStateList.valueOf(OverlayColors.RIPPLE), shape, null)
             setOnClickListener { action.onClick() }
-        }
+        }.also { view -> action.key?.let { buttons[it] = view } }
     }
 
     private fun buildToolbarParams() = FrameLayout.LayoutParams(-2, -2).apply {
@@ -327,8 +363,8 @@ class EditorOverlay(
             fill.color = Color.argb(if (isSelected) 130 else 80, Color.red(accent), Color.green(accent), Color.blue(accent))
             stroke.color = if (isSelected) accent else OverlayColors.TEXT
             val shape = SHAPES.getValue(control.kind)
-            shape(canvas, bounds, fill)
-            shape(canvas, bounds, stroke)
+            shape(ShapeDraw(control, canvas, bounds, fill))
+            shape(ShapeDraw(control, canvas, bounds, stroke))
             drawLabels(canvas, control, bounds)
             if (isSelected) canvas.drawCircle(bounds.right, bounds.bottom, dp(HANDLE_DP).toFloat(), fill.also { it.color = OverlayColors.accent(context) })
         }
@@ -410,7 +446,37 @@ class EditorOverlay(
     /** Which sensitivity axes Sens - and Sens + change. */
     private class AimAxis(val label: Int, val isX: Boolean, val isY: Boolean)
 
-    private class ToolAction(val label: Int, val style: ToolStyle, val onClick: () -> Unit)
+    /** What a shape needs to draw one control: the control, the canvas, its place on screen and the paint. */
+    private class ShapeDraw(val control: Control, val canvas: Canvas, val bounds: RectF, val paint: Paint) {
+        val isOutline: Boolean get() = paint.style == Paint.Style.STROKE
+
+        /** Arrowheads at both ends of the long axis, drawn with the outline only. */
+        fun drawArrowHeads(isHorizontal: Boolean) {
+            if (!isOutline) return
+            val head = minOf(bounds.width(), bounds.height()) / 3f
+            val cx = bounds.centerX()
+            val cy = bounds.centerY()
+            if (isHorizontal) {
+                canvas.drawLine(bounds.left + head, cy, bounds.right - head, cy, paint)
+                drawHead(bounds.left + head, cy, -head, 0f)
+                drawHead(bounds.right - head, cy, head, 0f)
+                return
+            }
+            canvas.drawLine(cx, bounds.top + head, cx, bounds.bottom - head, paint)
+            drawHead(cx, bounds.top + head, 0f, -head)
+            drawHead(cx, bounds.bottom - head, 0f, head)
+        }
+
+        /** A chevron whose tip is (x, y), pointing along (dx, dy). */
+        private fun drawHead(x: Float, y: Float, dx: Float, dy: Float) {
+            val px = -dy * 0.7f
+            val py = dx * 0.7f
+            canvas.drawLine(x, y, x - dx + px, y - dy + py, paint)
+            canvas.drawLine(x, y, x - dx - px, y - dy - py, paint)
+        }
+    }
+
+    private class ToolAction(val label: Int, val style: ToolStyle, val key: String? = null, val onClick: () -> Unit)
 
     private companion object {
         const val HANDLE_DP = 8
@@ -437,6 +503,8 @@ class EditorOverlay(
             JoystickControl.SLOT_LEFT to R.string.slot_left,
             JoystickControl.SLOT_DOWN to R.string.slot_down,
             JoystickControl.SLOT_RIGHT to R.string.slot_right,
+            ScrollControl.SLOT_FIRST to R.string.slot_scroll_first,
+            ScrollControl.SLOT_SECOND to R.string.slot_scroll_second,
         )
 
         // Keys that act in the editor when no key is being assigned.
@@ -445,10 +513,55 @@ class EditorOverlay(
             KeyEvent.KEYCODE_FORWARD_DEL to { editor -> editor.deleteSelected() },
         )
 
-        val SHAPES: Map<String, (Canvas, RectF, Paint) -> Unit> = mapOf(
-            TapControl.KIND to { c, r, p -> c.drawCircle(r.centerX(), r.centerY(), r.width() / 2f, p) },
-            JoystickControl.KIND to { c, r, p -> c.drawCircle(r.centerX(), r.centerY(), r.width() / 2f, p) },
-            AimControl.KIND to { c, r, p -> c.drawRoundRect(r, 24f, 24f, p) },
+        val SHAPES: Map<String, (ShapeDraw) -> Unit> = mapOf(
+            TapControl.KIND to { d -> d.canvas.drawCircle(d.bounds.centerX(), d.bounds.centerY(), d.bounds.width() / 2f, d.paint) },
+            JoystickControl.KIND to { d -> d.canvas.drawCircle(d.bounds.centerX(), d.bounds.centerY(), d.bounds.width() / 2f, d.paint) },
+            AimControl.KIND to { d -> d.canvas.drawRoundRect(d.bounds, 24f, 24f, d.paint) },
+            ScrollControl.KIND to { d ->
+                val radius = minOf(d.bounds.width(), d.bounds.height()) / 2f
+                d.canvas.drawRoundRect(d.bounds, radius, radius, d.paint)
+                d.drawArrowHeads((d.control as ScrollControl).isHorizontal)
+            },
+        )
+
+        /** Steps the size of the control: -1 or +1. */
+        val STEPPERS: Map<String, (Control, Float) -> Control> = mapOf(
+            ScrollControl.KIND to { c, sign -> (c as ScrollControl).steppedBy(sign * ScrollControl.STEP_DELTA) },
+        )
+
+        val DIRECTION_CYCLERS: Map<String, (Control) -> Control> = mapOf(
+            ScrollControl.KIND to { c -> (c as ScrollControl).withNextDirection() },
+        )
+
+        val WHEEL_TOGGLERS: Map<String, (Control) -> Control> = mapOf(
+            ScrollControl.KIND to { c -> (c as ScrollControl).withWheelToggled() },
+        )
+
+        val DIRECTION_NAMES: Map<Pair<Boolean, Boolean>, Int> = mapOf(
+            (false to false) to R.string.editor_direction_vertical,
+            (false to true) to R.string.editor_direction_vertical_reversed,
+            (true to false) to R.string.editor_direction_horizontal,
+            (true to true) to R.string.editor_direction_horizontal_reversed,
+        )
+
+        /** What the status line says while a control of this kind is selected (aim has its own text). */
+        val STATUS_TEXTS: Map<String, (Control, Context) -> String> = mapOf(
+            ScrollControl.KIND to { c, ctx ->
+                ctx.getString(R.string.editor_scroll_status, Math.round((c as ScrollControl).step * 100f))
+            },
+        )
+
+        const val KEY_AXIS = "axis"
+        const val KEY_REPEAT = "repeat"
+        const val KEY_DIRECTION = "direction"
+        const val KEY_WHEEL = "wheel"
+
+        /** The text of the buttons whose label follows the selection. */
+        val BUTTON_TEXTS: Map<String, (EditorOverlay) -> String> = mapOf(
+            KEY_AXIS to { e -> e.context.getString(e.axis.label) },
+            KEY_REPEAT to { e -> e.buildRepeatText() },
+            KEY_DIRECTION to { e -> e.buildDirectionText() },
+            KEY_WHEEL to { e -> e.buildWheelText() },
         )
 
         val TOUCH_HANDLERS: Map<Int, (EditorOverlay.EditorCanvas, MotionEvent) -> Unit> = mapOf(
