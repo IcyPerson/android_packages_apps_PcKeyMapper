@@ -25,6 +25,7 @@ import org.lineageos.pckeymapper.core.AimControl
 import org.lineageos.pckeymapper.core.Binding
 import org.lineageos.pckeymapper.core.Control
 import org.lineageos.pckeymapper.core.ControlFactory
+import org.lineageos.pckeymapper.core.FreeLookControl
 import org.lineageos.pckeymapper.core.JoystickControl
 import org.lineageos.pckeymapper.core.MouseButtons
 import org.lineageos.pckeymapper.core.PinchControl
@@ -32,6 +33,7 @@ import org.lineageos.pckeymapper.core.Profile
 import org.lineageos.pckeymapper.core.PxPoint
 import org.lineageos.pckeymapper.core.PxRect
 import org.lineageos.pckeymapper.core.ScrollControl
+import org.lineageos.pckeymapper.core.Sensitive
 import org.lineageos.pckeymapper.core.SwipeControl
 import org.lineageos.pckeymapper.core.TapControl
 import org.lineageos.pckeymapper.core.WindowSize
@@ -155,11 +157,11 @@ class EditorOverlay(
     }
 
     private fun changeSensitivity(step: Float) {
-        val aim = selected as? AimControl ?: return refreshStatus()
+        val aim = selected as? Sensitive ?: return refreshStatus()
         profile = profile.replacedControl(
-            aim.copy(
-                sensitivity = if (axis.isX) stepSensitivity(aim.sensitivity, step) else aim.sensitivity,
-                sensitivityY = if (axis.isY) stepSensitivity(aim.sensitivityY, step) else aim.sensitivityY,
+            aim.withSensitivity(
+                if (axis.isX) stepSensitivity(aim.sensitivity, step) else aim.sensitivity,
+                if (axis.isY) stepSensitivity(aim.sensitivityY, step) else aim.sensitivityY,
             ),
         )
         refreshAll()
@@ -244,7 +246,7 @@ class EditorOverlay(
     }
 
     private fun buildStatusText(): String {
-        val aim = selected as? AimControl
+        val aim = selected as? Sensitive
         val kindStatus = selected?.let { STATUS_TEXTS[it.kind]?.invoke(it, context) }
         return when {
             isAssigningAimKey -> context.getString(R.string.editor_press_aim_key)
@@ -266,6 +268,7 @@ class EditorOverlay(
                 ToolAction(R.string.editor_add_scroll, ToolStyle.PLAIN) { addControl(ScrollControl.KIND) },
                 ToolAction(R.string.editor_add_swipe, ToolStyle.PLAIN) { addControl(SwipeControl.KIND) },
                 ToolAction(R.string.editor_add_pinch, ToolStyle.PLAIN) { addControl(PinchControl.KIND) },
+                ToolAction(R.string.editor_add_look, ToolStyle.PLAIN) { addControl(FreeLookControl.KIND) },
             ),
             listOf(
                 ToolAction(R.string.editor_assign, ToolStyle.PLAIN, onClick = ::startAssigning),
@@ -577,6 +580,7 @@ class EditorOverlay(
             SwipeControl.SLOT_KEY to R.string.slot_swipe,
             PinchControl.SLOT_IN to R.string.slot_pinch_in,
             PinchControl.SLOT_OUT to R.string.slot_pinch_out,
+            FreeLookControl.SLOT_KEY to R.string.slot_look,
         )
 
         // Keys that act in the editor when no key is being assigned.
@@ -589,6 +593,7 @@ class EditorOverlay(
             TapControl.KIND to { d -> d.canvas.drawCircle(d.bounds.centerX(), d.bounds.centerY(), d.bounds.width() / 2f, d.paint) },
             JoystickControl.KIND to { d -> d.canvas.drawCircle(d.bounds.centerX(), d.bounds.centerY(), d.bounds.width() / 2f, d.paint) },
             AimControl.KIND to { d -> d.canvas.drawRoundRect(d.bounds, 24f, 24f, d.paint) },
+            FreeLookControl.KIND to { d -> d.canvas.drawRoundRect(d.bounds, 24f, 24f, d.paint) },
             SwipeControl.KIND to { d -> d.drawSwipe(d.control as SwipeControl) },
             PinchControl.KIND to { d -> d.drawPinch(d.control as PinchControl) },
             ScrollControl.KIND to { d ->

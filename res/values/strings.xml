@@ -29,6 +29,9 @@
     <string name="editor_add_scroll">Scroll</string>
     <string name="editor_add_swipe">Swipe</string>
     <string name="editor_add_pinch">Pinch</string>
+    <string name="slot_look">free look</string>
+    <string name="editor_add_look">Free look</string>
+    <string name="editor_look_label">Free look x%1$.1f / y%2$.1f</string>
     <string name="editor_assign">Set key</string>
     <string name="editor_delete">Delete</string>
     <string name="editor_aim_key">Aim key</string>

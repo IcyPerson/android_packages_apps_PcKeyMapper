@@ -28,6 +28,10 @@ overlays. The mapping rules live in `core/` (plain Kotlin, no Android) and `src/
     and lifts it. Letting go early does not cut it short.
   - *Pinch*: two fingers on a horizontal line through a point move apart (zoom in) or together (zoom out),
     from two keys or the wheel (wheel up zooms in), then lift. A held key repeats.
+  - *Free look*: a key held turns the mouse into a second camera on its own region. A finger goes down in
+    the middle of the region and the mouse drags it with the sensitivity of this control (X and Y apart).
+    Letting go of the key lifts it. The normal aim lets its finger go meanwhile and picks up again after.
+    If the mouse was not aiming, holding the key switches the aim on and letting go switches it back off.
   - Mouse buttons are mapped like keys (a tap control assigned to *Left click* fires while aiming).
   - Several fingers at once with stable pointer ids: moving with the joystick while aiming and firing.
 - **Hint** at the top of the game window: which mode is on and how to open the editor. It fades by itself
@@ -74,6 +78,8 @@ pauses or resumes the mapping of the game in front. The shortcut keys never reac
    *Step -* and *Step +* set how much of the way they travel, the corner resizes the circle, *Set key* asks
    for the zoom in and zoom out keys and *Wheel* lets the wheel zoom (off by default, so it does not
    fight a scroll control for the wheel; with several controls on the wheel, the first one gets it).
+   *Free look* adds a free look region: drag it over the camera area of the game, *Set key* asks for the
+   key to hold (Left Alt by default), *Sens -*, *Sens +* and *Axis* work as for *Aim*.
 4. *Keys over the game* in the settings sets how strongly the keys show on the controls while you play
    (slide to *Off* to hide them). They never take a touch and go away when you pause.
 5. *Save*. The mapping is live. Press the aim key to capture the mouse, press it again to get it back.
@@ -161,7 +167,7 @@ the app sets it back when the aim ends, the game loses the focus or the service 
 ## Files
 
 ```
-core/src/.../core/   Keys (key codes, hotkeys, bindings), Geometry, Control (tap, joystick, aim, scroll), Gestures (timed fingers: glide, scroll, swipe, pinch),
+core/src/.../core/   Keys (key codes, hotkeys, bindings), Geometry, Control (tap, joystick, aim, free look, scroll), Gestures (timed fingers: glide, scroll, swipe, pinch),
                      Engine (touch surface, pointer ids, handlers, KeyMapEngine), Profile,
                      MiniJson, ProfileCodec (profile and settings files)
 src/.../             KeyMapperService (accessibility service), SessionController (what runs now),

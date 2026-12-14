@@ -14,6 +14,7 @@ object KeyCodes {
     const val S = 47
     const val W = 51
     const val F1 = 131
+    const val ALT_LEFT = 57
     const val NONE = 0
 }
 

@@ -68,6 +68,8 @@ class EngineEnv(
     val isAimActive: () -> Boolean,
     val sensitivity: Float,
     val clock: () -> Long,
+    /** A control started or stopped looking (free look): the engine reroutes the mouse and the aim state. */
+    val onLookChanged: () -> Unit = {},
 )
 
 interface ControlHandler {
@@ -84,6 +86,12 @@ interface ControlHandler {
 
     /** The mouse started or stopped aiming: whatever depends on the mouse lets go. */
     fun onAimChanged() {}
+
+    /** True while this control holds the mouse for itself (free look). */
+    val isLooking: Boolean get() = false
+
+    /** Some control started or stopped looking: the normal aim lets its finger go while another one looks. */
+    fun onLookChanged(isOtherLooking: Boolean) {}
 
     /** True while this control still needs the tick: a key held for autofire, a gesture running, a finger down. */
     val isActive: Boolean get() = false
@@ -198,46 +206,105 @@ class JoystickHandler(private val control: JoystickControl, private val env: Eng
     }
 }
 
-class AimHandler(private val control: AimControl, private val env: EngineEnv) : ControlHandler {
+/** A finger the mouse drags inside a region: down in the middle, lifted when it leaves or the mouse stops. */
+class LookFinger(
+    private val env: EngineEnv,
+    private val left: Float,
+    private val top: Float,
+    private val right: Float,
+    private val bottom: Float,
+    private val sensitivityX: Float,
+    private val sensitivityY: Float,
+) {
     private val finger = HeldFinger(env)
     private var x = 0f
     private var y = 0f
     private var lastMoveAt = 0L
-    override val bindings = emptyList<Binding>()
-    override val isActive: Boolean get() = finger.isDown
 
-    override fun onMouseMove(dx: Float, dy: Float) {
+    val isDown: Boolean get() = finger.isDown
+
+    fun move(dx: Float, dy: Float) {
         val window = env.window()
         if (window.isEmpty) return
         if (!finger.isDown && !startAtCenter()) return
-        val gainX = control.sensitivity * env.sensitivity
-        val gainY = control.sensitivityY * env.sensitivity
-        x += dx * gainX / window.width
-        y += dy * gainY / window.height
+        x += dx * sensitivityX * env.sensitivity / window.width
+        y += dy * sensitivityY * env.sensitivity / window.height
         lastMoveAt = env.clock()
         if (isOutsideRegion()) return finger.lift()
         finger.moveTo(x, y)
     }
 
     private fun startAtCenter(): Boolean {
-        x = (control.left + control.right) / 2f
-        y = (control.top + control.bottom) / 2f
+        x = (left + right) / 2f
+        y = (top + bottom) / 2f
         return finger.press(x, y)
     }
 
-    private fun isOutsideRegion() =
-        x < control.left || x > control.right || y < control.top || y > control.bottom
+    private fun isOutsideRegion() = x < left || x > right || y < top || y > bottom
 
-    override fun onTick(now: Long) {
+    fun onTick(now: Long) {
         if (finger.isDown && now - lastMoveAt > IDLE_MS) finger.lift()
     }
 
-    override fun onAimChanged() = finger.lift()
-
-    override fun releaseAll() = finger.lift()
+    fun lift() = finger.lift()
 
     companion object {
         const val IDLE_MS = 90L
+    }
+}
+
+class AimHandler(private val control: AimControl, private val env: EngineEnv) : ControlHandler {
+    private val look = LookFinger(
+        env, control.left, control.top, control.right, control.bottom, control.sensitivity, control.sensitivityY,
+    )
+    override val bindings = emptyList<Binding>()
+    override val isActive: Boolean get() = look.isDown
+
+    override fun onMouseMove(dx: Float, dy: Float) = look.move(dx, dy)
+
+    override fun onTick(now: Long) = look.onTick(now)
+
+    override fun onAimChanged() = look.lift()
+
+    override fun onLookChanged(isOtherLooking: Boolean) {
+        if (isOtherLooking) look.lift()
+    }
+
+    override fun releaseAll() = look.lift()
+}
+
+/** Free look: the key held turns the mouse into its own camera finger. The engine switches aim on for it and back. */
+class FreeLookHandler(private val control: FreeLookControl, private val env: EngineEnv) : ControlHandler {
+    private val look = LookFinger(
+        env, control.left, control.top, control.right, control.bottom, control.sensitivity, control.sensitivityY,
+    )
+    private var isHeld = false
+    override val bindings = listOfNotNull(control.binding)
+    override val isLooking: Boolean get() = isHeld
+    override val isActive: Boolean get() = isHeld && look.isDown
+
+    override fun onBinding(binding: Binding, isDown: Boolean) {
+        if (isHeld == isDown) return
+        isHeld = isDown
+        if (!isDown) look.lift()
+        env.onLookChanged()
+    }
+
+    override fun onMouseMove(dx: Float, dy: Float) = look.move(dx, dy)
+
+    override fun onTick(now: Long) = look.onTick(now)
+
+    /** The mouse was given back while the key was held (the aim key): the look ends. */
+    override fun onAimChanged() {
+        if (env.isAimActive() || !isHeld) return
+        releaseAll()
+    }
+
+    override fun releaseAll() {
+        look.lift()
+        if (!isHeld) return
+        isHeld = false
+        env.onLookChanged()
     }
 }
 
@@ -250,12 +317,16 @@ class KeyMapEngine(
     private val surface = TouchSurface(onFrame)
     private var window = WindowSize(0f, 0f)
     private var aimActive = false
-    private val env = EngineEnv(surface, PointerPool(), { window }, { aimActive }, profile.sensitivity, clock)
+    private val env = EngineEnv(
+        surface, PointerPool(), { window }, { aimActive }, profile.sensitivity, clock, ::onLookChanged,
+    )
     private val handlers = profile.controls.map { it.createHandler(env) }
     private val byBinding: Map<Binding, List<ControlHandler>> =
         handlers.flatMap { handler -> handler.bindings.map { it to handler } }
             .groupBy({ it.first }, { it.second })
     private val held = mutableSetOf<Binding>()
+    private var isLookActive = false
+    private var isAimForcedByLook = false
 
     val isAimActive: Boolean get() = aimActive
     val hasAim: Boolean = profile.controls.any { it is AimControl }
@@ -285,7 +356,10 @@ class KeyMapEngine(
     private fun onAimKey(isDown: Boolean): Boolean {
         val isRepeat = isDown && !held.add(AIM_KEY)
         if (!isDown) held.remove(AIM_KEY)
-        if (isDown && !isRepeat) setAimActive(!aimActive)
+        if (isDown && !isRepeat) {
+            isAimForcedByLook = false
+            setAimActive(!aimActive)
+        }
         return true
     }
 
@@ -308,9 +382,29 @@ class KeyMapEngine(
         handlers.firstOrNull { it.takesWheel }?.onWheel(vertical, horizontal)
     }
 
+    /** While a free look is held the mouse goes to it alone. */
     fun onMouseMove(dx: Float, dy: Float) {
         if (!aimActive) return
-        handlers.forEach { it.onMouseMove(dx, dy) }
+        val targets = handlers.filter { it.isLooking }.ifEmpty { handlers }
+        targets.forEach { it.onMouseMove(dx, dy) }
+    }
+
+    /**
+     * The first free look held turns the aim on when it was off (and remembers to turn it off again); the
+     * last one released puts the mouse back the way it was. The normal aim lets its finger go meanwhile.
+     */
+    private fun onLookChanged() {
+        val isLooking = handlers.any { it.isLooking }
+        if (isLooking == isLookActive) return
+        isLookActive = isLooking
+        if (isLooking && !aimActive) {
+            isAimForcedByLook = true
+            setAimActive(true)
+        }
+        handlers.forEach { it.onLookChanged(isLooking) }
+        if (isLooking || !isAimForcedByLook) return
+        isAimForcedByLook = false
+        setAimActive(false)
     }
 
     /** The mouse as one finger (outside aim): x and y are fractions of the window. Ignored while aiming. */
@@ -340,6 +434,8 @@ class KeyMapEngine(
         mouseTouchUp()
         held.clear()
         aimActive = false
+        isLookActive = false
+        isAimForcedByLook = false
     }
 
     companion object {

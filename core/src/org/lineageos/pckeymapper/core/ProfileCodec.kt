@@ -160,10 +160,35 @@ object AimCodec : ControlCodec {
     }
 }
 
+object FreeLookCodec : ControlCodec {
+    override val kind = FreeLookControl.KIND
+
+    override fun encode(control: Control): Map<String, Any?> {
+        val look = control as FreeLookControl
+        return mapOf(
+            "left" to look.left, "top" to look.top, "right" to look.right, "bottom" to look.bottom,
+            "sensitivity" to look.sensitivity, "sensitivityY" to look.sensitivityY, "key" to look.binding?.encode(),
+        )
+    }
+
+    override fun decode(id: String, fields: Map<String, Any?>): Control? {
+        val left = Geometry.clampUnit(fields.readFloat("left", 0.5f))
+        val top = Geometry.clampUnit(fields.readFloat("top", 0.1f))
+        val right = Geometry.clampUnit(fields.readFloat("right", 0.95f))
+        val bottom = Geometry.clampUnit(fields.readFloat("bottom", 0.9f))
+        if (right - left < AimControl.MIN_SIDE || bottom - top < AimControl.MIN_SIDE) return null
+        val sensitivity = readSensitivity(fields, "sensitivity", 1f)
+        return FreeLookControl(
+            id, left, top, right, bottom, sensitivity, readSensitivity(fields, "sensitivityY", sensitivity),
+            fields.readKey("key"),
+        )
+    }
+}
+
 /** Profile and settings files. A file that does not parse gives null, never a half profile. */
 object ProfileCodec {
     const val VERSION = 1
-    private val CODECS: Map<String, ControlCodec> = listOf(TapCodec, JoystickCodec, AimCodec, ScrollCodec, SwipeCodec, PinchCodec).associateBy { it.kind }
+    private val CODECS: Map<String, ControlCodec> = listOf(TapCodec, JoystickCodec, AimCodec, ScrollCodec, SwipeCodec, PinchCodec, FreeLookCodec).associateBy { it.kind }
 
     fun encode(profile: Profile): String = MiniJson.write(
         mapOf(

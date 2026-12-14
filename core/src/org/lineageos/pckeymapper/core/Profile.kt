@@ -63,6 +63,7 @@ object ControlFactory {
         ScrollControl.KIND to { id -> ScrollControl(id, 0.5f, 0.5f) },
         SwipeControl.KIND to { id -> SwipeControl(id, 0.5f, 0.6f, 0.5f, 0.3f) },
         PinchControl.KIND to { id -> PinchControl(id, 0.5f, 0.5f) },
+        FreeLookControl.KIND to { id -> FreeLookControl(id, 0.5f, 0.1f, 0.95f, 0.9f, binding = Binding.Key(KeyCodes.ALT_LEFT)) },
     )
 
     val KINDS: List<String> = BUILDERS.keys.toList()

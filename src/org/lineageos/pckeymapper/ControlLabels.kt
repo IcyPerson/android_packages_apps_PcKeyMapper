@@ -6,6 +6,7 @@ import android.graphics.RectF
 import org.lineageos.pckeymapper.core.AimControl
 import org.lineageos.pckeymapper.core.Binding
 import org.lineageos.pckeymapper.core.Control
+import org.lineageos.pckeymapper.core.FreeLookControl
 import org.lineageos.pckeymapper.core.JoystickControl
 import org.lineageos.pckeymapper.core.PinchControl
 import org.lineageos.pckeymapper.core.ScrollControl
@@ -41,10 +42,21 @@ object ControlLabels {
             val label = space.context.getString(R.string.editor_aim_label, aim.sensitivity, aim.sensitivityY)
             listOf(LabelAt(label, space.bounds.centerX(), space.bounds.centerY(), cap = null))
         },
+        FreeLookControl.KIND to { control, space -> layoutFreeLook(control as FreeLookControl, space) },
         ScrollControl.KIND to { control, space -> layoutScroll(control as ScrollControl, space) },
         SwipeControl.KIND to { control, space -> layoutSwipe(control as SwipeControl, space) },
         PinchControl.KIND to { control, space -> layoutPinch(control as PinchControl, space) },
     )
+
+    /** The key at the top of the region (it is a cap over the game), the sensitivity in the middle in the editor only. */
+    private fun layoutFreeLook(look: FreeLookControl, space: LabelSpace): List<LabelAt> {
+        val r = space.bounds
+        val sensitivity = space.context.getString(R.string.editor_look_label, look.sensitivity, look.sensitivityY)
+        return listOf(
+            keyAt(space.labels, look.binding, r.centerX(), r.top + 24f),
+            LabelAt(sensitivity, r.centerX(), r.centerY(), cap = null),
+        )
+    }
 
     private fun layoutTap(tap: TapControl, space: LabelSpace): List<LabelAt> {
         val r = space.bounds

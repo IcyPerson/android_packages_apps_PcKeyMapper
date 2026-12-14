@@ -121,6 +121,13 @@ data class JoystickControl(
     }
 }
 
+/** A control the mouse drives with a sensitivity per axis (the aim and the free look). */
+interface Sensitive {
+    val sensitivity: Float
+    val sensitivityY: Float
+    fun withSensitivity(x: Float, y: Float): Control
+}
+
 /** The camera: mouse movement drags a finger inside this region. */
 data class AimControl(
     override val id: String,
@@ -128,13 +135,15 @@ data class AimControl(
     val top: Float,
     val right: Float,
     val bottom: Float,
-    val sensitivity: Float = 1f,
-    val sensitivityY: Float = sensitivity,
-) : Control {
+    override val sensitivity: Float = 1f,
+    override val sensitivityY: Float = sensitivity,
+) : Control, Sensitive {
     override val kind = KIND
     override val slots = emptyList<String>()
 
     override fun createHandler(env: EngineEnv): ControlHandler = AimHandler(this, env)
+
+    override fun withSensitivity(x: Float, y: Float) = copy(sensitivity = x, sensitivityY = y)
 
     override fun findBounds(window: WindowSize) =
         PxRect(left * window.width, top * window.height, right * window.width, bottom * window.height)
@@ -355,5 +364,51 @@ data class PinchControl(
         const val STEP_DELTA = 0.1f
 
         fun roundStep(value: Float): Float = Math.round(Geometry.clampRange(value, MIN_STEP, MAX_STEP) * 10f) / 10f
+    }
+}
+
+/**
+ * Free look: while the key is held the mouse turns into a second camera on its own region. A finger goes
+ * down in the middle of the region and the mouse drags it with this control's own sensitivity; letting go of
+ * the key lifts it. The normal aim stays quiet meanwhile and picks up again afterwards.
+ */
+data class FreeLookControl(
+    override val id: String,
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    override val sensitivity: Float = 1f,
+    override val sensitivityY: Float = sensitivity,
+    val binding: Binding.Key? = null,
+) : Control, Sensitive {
+    override val kind = KIND
+    override val slots = listOf(SLOT_KEY)
+
+    override fun createHandler(env: EngineEnv): ControlHandler = FreeLookHandler(this, env)
+
+    override fun findBounds(window: WindowSize) =
+        PxRect(left * window.width, top * window.height, right * window.width, bottom * window.height)
+
+    override fun moved(dx: Float, dy: Float): Control {
+        val shiftX = Geometry.clampRange(dx, -left, 1f - right)
+        val shiftY = Geometry.clampRange(dy, -top, 1f - bottom)
+        return copy(left = left + shiftX, right = right + shiftX, top = top + shiftY, bottom = bottom + shiftY)
+    }
+
+    override fun resizedTo(px: Float, py: Float, window: WindowSize) = copy(
+        right = Geometry.clampRange(px / window.width, left + AimControl.MIN_SIDE, 1f),
+        bottom = Geometry.clampRange(py / window.height, top + AimControl.MIN_SIDE, 1f),
+    )
+
+    override fun findBinding(slot: String): Binding? = binding
+
+    override fun withBinding(slot: String, binding: Binding?) = copy(binding = binding as? Binding.Key)
+
+    override fun withSensitivity(x: Float, y: Float) = copy(sensitivity = x, sensitivityY = y)
+
+    companion object {
+        const val KIND = "look"
+        const val SLOT_KEY = "look"
     }
 }
