@@ -36,6 +36,7 @@ import org.lineageos.pckeymapper.core.Profile
 import org.lineageos.pckeymapper.core.PxPoint
 import org.lineageos.pckeymapper.core.PxRect
 import org.lineageos.pckeymapper.core.ScrollControl
+import org.lineageos.pckeymapper.core.SkillControl
 import org.lineageos.pckeymapper.core.Sensitive
 import org.lineageos.pckeymapper.core.SwipeControl
 import org.lineageos.pckeymapper.core.TapControl
@@ -64,6 +65,7 @@ class EditorOverlay(
     private var isAssigningAimKey = false
     private var isAssigningSchemeKey = false
     private var renameText: String? = null
+    private var pendingPoint: String? = null
     private var root: FrameLayout? = null
     private lateinit var status: TextView
     private val buttons = mutableMapOf<String, TextView>()
@@ -140,6 +142,10 @@ class EditorOverlay(
     }
 
     private fun onEscape() {
+        if (pendingPoint != null) {
+            pendingPoint = null
+            return refreshAll()
+        }
         if (isAssigning) return cancelAssigning()
         onClose()
     }
@@ -195,6 +201,30 @@ class EditorOverlay(
         pendingSlots = listOf(Binding.Stick.SLOT)
         isAssigningAimKey = false
         isAssigningSchemeKey = false
+        refreshAll()
+    }
+
+    /** The next click on the game sets this point of the selected control (the center of a skill, its cancel button). */
+    private fun startPoint(slot: String) {
+        selected?.takeIf { slot in it.pointSlots } ?: return refreshStatus()
+        pendingPoint = slot
+        pendingSlots = emptyList()
+        refreshAll()
+    }
+
+    private fun clearCancelPoint() {
+        val control = selected?.takeIf { SkillControl.POINT_CANCEL in it.pointSlots } ?: return refreshStatus()
+        profile = profile.replacedControl(control.withPoint(SkillControl.POINT_CANCEL, null, null))
+        refreshAll()
+    }
+
+    private fun applyPoint(slot: String, event: MotionEvent) {
+        val control = selected ?: return
+        val size = findWindowSize()
+        val x = (event.x - gameWindow.bounds.left) / size.width
+        val y = (event.y - gameWindow.bounds.top) / size.height
+        profile = profile.replacedControl(control.withPoint(slot, x, y))
+        pendingPoint = null
         refreshAll()
     }
 
@@ -360,6 +390,7 @@ class EditorOverlay(
         val kindStatus = selected?.let { STATUS_TEXTS[it.kind]?.invoke(it, context) }
         return when {
             pendingSlots.firstOrNull() == Binding.Stick.SLOT -> context.getString(R.string.editor_move_stick)
+            pendingPoint != null -> context.getString(R.string.editor_click_point)
             isRenaming -> context.getString(R.string.editor_scheme_rename, renameText)
             isAssigningSchemeKey -> context.getString(R.string.editor_press_scheme_key)
             isAssigningAimKey -> context.getString(R.string.editor_press_aim_key)
@@ -382,6 +413,7 @@ class EditorOverlay(
                 ToolAction(R.string.editor_add_swipe, ToolStyle.PLAIN) { addControl(SwipeControl.KIND) },
                 ToolAction(R.string.editor_add_pinch, ToolStyle.PLAIN) { addControl(PinchControl.KIND) },
                 ToolAction(R.string.editor_add_look, ToolStyle.PLAIN) { addControl(FreeLookControl.KIND) },
+                ToolAction(R.string.editor_add_skill, ToolStyle.PLAIN) { addControl(SkillControl.KIND) },
             ),
             listOf(
                 ToolAction(R.string.editor_assign, ToolStyle.PLAIN, onClick = ::startAssigning),
@@ -410,6 +442,11 @@ class EditorOverlay(
                 ToolAction(R.string.editor_direction_vertical, ToolStyle.PLAIN, KEY_DIRECTION, ::cycleDirection),
                 ToolAction(R.string.editor_wheel_on, ToolStyle.PLAIN, KEY_WHEEL, ::toggleWheel),
                 ToolAction(R.string.editor_stick, ToolStyle.PLAIN, onClick = ::startStick),
+            ),
+            listOf(
+                ToolAction(R.string.editor_skill_center, ToolStyle.PLAIN) { startPoint(SkillControl.POINT_CENTER) },
+                ToolAction(R.string.editor_skill_cancel, ToolStyle.PLAIN) { startPoint(SkillControl.POINT_CANCEL) },
+                ToolAction(R.string.editor_skill_no_cancel, ToolStyle.PLAIN, onClick = ::clearCancelPoint),
             ),
         )
         return LinearLayout(themed).apply {
@@ -536,6 +573,8 @@ class EditorOverlay(
         fun onPointerDown(event: MotionEvent) {
             lastX = event.x
             lastY = event.y
+            val point = pendingPoint
+            if (point != null) return applyPoint(point, event)
             if (isAssigning) return assignFromMouse(event)
             drag = pickDrag(event.x, event.y)
             selectedId = (drag as? Drag.OnControl)?.id
@@ -623,6 +662,23 @@ class EditorOverlay(
             drawHead(cx - outer, cy, -head, 0f)
         }
 
+        /** The reach circle on the skill button, a cross on the center point and a ring on the cancel point. */
+        fun drawSkill(skill: SkillControl) {
+            canvas.drawCircle(bounds.centerX(), bounds.centerY(), bounds.width() / 2f, paint)
+            val center = place(skill.centerX, skill.centerY)
+            val arm = END_DP * density / 2f
+            canvas.drawCircle(center.x, center.y, arm / 2f, paint)
+            if (!isOutline) return
+            canvas.drawLine(center.x - arm, center.y, center.x + arm, center.y, paint)
+            canvas.drawLine(center.x, center.y - arm, center.x, center.y + arm, paint)
+            canvas.drawLine(center.x, center.y, bounds.centerX(), bounds.centerY(), paint)
+            if (skill.cancelX == null || skill.cancelY == null) return
+            val cancel = place(skill.cancelX, skill.cancelY)
+            canvas.drawCircle(cancel.x, cancel.y, END_DP * density, paint)
+            canvas.drawLine(cancel.x - arm, cancel.y - arm, cancel.x + arm, cancel.y + arm, paint)
+            canvas.drawLine(cancel.x - arm, cancel.y + arm, cancel.x + arm, cancel.y - arm, paint)
+        }
+
         /** Two end points and an arrow between them: A is a ring around a dot, B a ring the arrow points to. */
         fun drawSwipe(swipe: SwipeControl) {
             val a = place(swipe.x, swipe.y)
@@ -703,6 +759,8 @@ class EditorOverlay(
             PinchControl.SLOT_IN to R.string.slot_pinch_in,
             PinchControl.SLOT_OUT to R.string.slot_pinch_out,
             FreeLookControl.SLOT_KEY to R.string.slot_look,
+            SkillControl.SLOT_KEY to R.string.slot_skill,
+            SkillControl.SLOT_CANCEL to R.string.slot_skill_cancel,
             Binding.Stick.SLOT to R.string.slot_stick,
         )
 
@@ -717,6 +775,7 @@ class EditorOverlay(
             JoystickControl.KIND to { d -> d.canvas.drawCircle(d.bounds.centerX(), d.bounds.centerY(), d.bounds.width() / 2f, d.paint) },
             AimControl.KIND to { d -> d.canvas.drawRoundRect(d.bounds, 24f, 24f, d.paint) },
             FreeLookControl.KIND to { d -> d.canvas.drawRoundRect(d.bounds, 24f, 24f, d.paint) },
+            SkillControl.KIND to { d -> d.drawSkill(d.control as SkillControl) },
             SwipeControl.KIND to { d -> d.drawSwipe(d.control as SwipeControl) },
             PinchControl.KIND to { d -> d.drawPinch(d.control as PinchControl) },
             ScrollControl.KIND to { d ->
@@ -730,6 +789,7 @@ class EditorOverlay(
         val STEPPERS: Map<String, (Control, Float) -> Control> = mapOf(
             ScrollControl.KIND to { c, sign -> (c as ScrollControl).steppedBy(sign * ScrollControl.STEP_DELTA) },
             PinchControl.KIND to { c, sign -> (c as PinchControl).steppedBy(sign * PinchControl.STEP_DELTA) },
+            SkillControl.KIND to { c, sign -> (c as SkillControl).steppedBy(sign * SkillControl.RANGE_DELTA) },
         )
 
         val DIRECTION_CYCLERS: Map<String, (Control) -> Control> = mapOf(
@@ -764,6 +824,7 @@ class EditorOverlay(
             },
             SwipeControl.KIND to { _, ctx -> ctx.getString(R.string.editor_swipe_status) },
             PinchControl.KIND to { c, ctx -> ctx.getString(R.string.editor_pinch_status, Math.round((c as PinchControl).step * 100f)) },
+            SkillControl.KIND to { c, ctx -> ctx.getString(R.string.editor_skill_status, Math.round((c as SkillControl).range * 100f)) },
         )
 
         const val KEY_AXIS = "axis"

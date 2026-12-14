@@ -37,6 +37,12 @@ overlays. The mapping rules live in `core/` (plain Kotlin, no Android) and `src/
     everything the old layout held lets go, the new controls and key labels take over, and a short note with
     the layout name shows at the top of the game (it never takes a touch). The aim state stays as it was. A game
     always starts on its first layout. Old profiles load as one layout.
+  - *Skill* (MOBA style cast): holding the key puts a finger on the skill button; the mouse pointer, seen
+    from a *center point* (usually the character), drags it: the farther the pointer is from the center, the
+    farther the finger is from the button, up to the circle's radius when the pointer is *range* away.
+    Letting go of the key lifts the finger, which casts. An optional *cancel point* (the game's cancel button)
+    takes the finger while the pointer is over that spot, and an optional cancel key does the same at once:
+    the cast is dropped. The mouse comes to the app only while a skill key is held; the pointer stays visible.
   - *Gamepad*: buttons (`KEYCODE_BUTTON_*` and the pad's d-pad keys) and axes (triggers, the hat, sticks as
     on/off past 60%) are bindings like keys, in every *Set key* slot (press the button or push the axis). An
     *Analog stick* can be added to a *Joystick* (the finger distance from the center follows the deflection,
@@ -99,6 +105,11 @@ pauses or resumes the mapping of the game in front. The shortcut keys never reac
    or the hat gives `Pad LT`, `Pad D-pad X-`). *Analog stick* (joystick, aim, free look) then waits for you to
    move a stick of the gamepad: the left or right stick picks its two axes. A joystick with a stick follows the
    deflection (a small push is a small step of the finger); the keys of the same joystick keep working.
+   *Skill* adds a skill: drag the big circle over the skill button of the game (the corner sets how far the
+   finger can go), *Set key* asks for the skill key and then, optionally, the cancel key (Esc keeps only the
+   first). *Center point* and *Cancel point* wait for a click on the game to place the cross (center, usually
+   the character) and the ring with the X (the cancel button); *No cancel point* removes the ring. *Step -* and
+   *Step +* change the pointer distance that stands for the full reach.
 4. *Keys over the game* in the settings sets how strongly the keys show on the controls while you play
    (slide to *Off* to hide them). They never take a touch and go away when you pause.
 5. *Save*. The mapping is live. Press the aim key to capture the mouse, press it again to get it back.
@@ -201,7 +212,7 @@ the app sets it back when the aim ends, the game loses the focus or the service 
 ## Files
 
 ```
-core/src/.../core/   Keys (key codes, hotkeys, bindings), Geometry, Control (tap, joystick, aim, free look, scroll), Gestures (timed fingers: glide, scroll, swipe, pinch),
+core/src/.../core/   Keys (key codes, hotkeys, bindings), Geometry, Control (tap, joystick, aim, free look, skill, scroll), Gestures (timed fingers: glide, scroll, swipe, pinch),
                      Engine (touch surface, pointer ids, handlers, KeyMapEngine), Profile (with layouts),
                      MiniJson, ProfileCodec (profile and settings files)
 src/.../             KeyMapperService (accessibility service), SessionController (what runs now),

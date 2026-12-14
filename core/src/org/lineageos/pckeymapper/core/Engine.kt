@@ -97,6 +97,12 @@ interface ControlHandler {
     /** The analog axes this control reads. */
     val axes: List<Int> get() = emptyList()
 
+    /** True while this control follows the mouse pointer (a skill cast held). */
+    val wantsPointer: Boolean get() = false
+
+    /** The pointer is at ([x], [y]), as fractions of the window (outside 0..1 when it is off the window). */
+    fun onPointer(x: Float, y: Float) {}
+
     /** An analog axis moved: [value] is -1 to 1 (0 to 1 for a trigger). */
     fun onAxis(axis: Int, value: Float) {}
 
@@ -296,6 +302,68 @@ class JoystickHandler(private val control: JoystickControl, private val env: Eng
     }
 }
 
+/** A skill cast: the key puts a finger on the skill button, the pointer drags it, letting go lifts (casts). */
+class SkillHandler(private val control: SkillControl, private val env: EngineEnv) : ControlHandler {
+    private val finger = HeldFinger(env)
+    private var isHeld = false
+    override val bindings = listOfNotNull(control.binding, control.cancelKey)
+    override val wantsPointer: Boolean get() = isHeld
+
+    override fun onBinding(binding: Binding, isDown: Boolean) {
+        if (binding == control.binding) return if (isDown) start() else end()
+        if (isDown) cancel()
+    }
+
+    private fun start() {
+        if (isHeld || !finger.press(control.x, control.y)) return
+        isHeld = true
+    }
+
+    private fun end() {
+        isHeld = false
+        finger.lift()
+    }
+
+    /** The cancel key: the finger goes to the cancel button (or back to the skill button) and lifts there. */
+    private fun cancel() {
+        if (!isHeld) return
+        val (x, y) = findCancelPoint() ?: (control.x to control.y)
+        finger.moveTo(x, y)
+        end()
+    }
+
+    override fun onPointer(x: Float, y: Float) {
+        if (!isHeld) return
+        val window = env.window()
+        if (window.isEmpty) return
+        val (targetX, targetY) = findTarget(x, y, window)
+        finger.moveTo(targetX, targetY)
+    }
+
+    private fun findCancelPoint(): Pair<Float, Float>? {
+        val x = control.cancelX ?: return null
+        val y = control.cancelY ?: return null
+        return x to y
+    }
+
+    private fun findTarget(x: Float, y: Float, window: WindowSize): Pair<Float, Float> {
+        val cancel = findCancelPoint()
+        val zone = SkillControl.CANCEL_ZONE * window.shortSide
+        val isInZone = cancel != null &&
+            hypot((x - cancel.first) * window.width, (y - cancel.second) * window.height) <= zone
+        if (isInZone) return cancel!!
+        val dx = (x - control.centerX) * window.width
+        val dy = (y - control.centerY) * window.height
+        val distance = hypot(dx, dy)
+        if (distance == 0f) return control.x to control.y
+        val reach = control.reach * window.shortSide * min(distance / (control.range * window.shortSide), 1f)
+        return Geometry.clampUnit(control.x + dx / distance * reach / window.width) to
+            Geometry.clampUnit(control.y + dy / distance * reach / window.height)
+    }
+
+    override fun releaseAll() = end()
+}
+
 /** A finger the mouse drags inside a region: down in the middle, lifted when it leaves or the mouse stops. */
 class LookFinger(
     private val env: EngineEnv,
@@ -452,6 +520,12 @@ class KeyMapEngine(
 
     /** True while some handler needs the tick. When it is false the host can stop its timer until the next input. */
     val isBusy: Boolean get() = handlers.any { it.isActive }
+
+    /** True while a control follows the pointer, so the host has to forward the mouse position. */
+    val wantsPointer: Boolean get() = handlers.any { it.wantsPointer }
+
+    /** The pointer moved to ([x], [y]) in fractions of the window. */
+    fun onPointer(x: Float, y: Float) = handlers.forEach { it.onPointer(x, y) }
 
     /** True when a control takes the wheel: it then goes to that control instead of anywhere else. */
     val hasWheel: Boolean get() = handlers.any { it.takesWheel }

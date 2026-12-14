@@ -35,6 +35,16 @@
     <string name="slot_stick">the analog stick</string>
     <string name="editor_move_stick">Move the analog stick of the gamepad.</string>
     <string name="editor_stick">Analog stick</string>
+    <string name="editor_add_skill">Skill</string>
+    <string name="slot_skill">the skill</string>
+    <string name="slot_skill_cancel">cancelling the skill (optional)</string>
+    <string name="editor_skill_center">Center point</string>
+    <string name="editor_skill_cancel">Cancel point</string>
+    <string name="editor_skill_no_cancel">No cancel point</string>
+    <string name="editor_click_point">Click the place on the game. Esc cancels.</string>
+    <string name="editor_skill_status">Skill. The pointer drags the finger up to %1$d%% of the window from the center point. Use Step - and Step + to change it.</string>
+    <string name="label_center">Center</string>
+    <string name="label_cancel">Cancel</string>
     <string name="editor_assign">Set key</string>
     <string name="editor_delete">Delete</string>
     <string name="editor_aim_key">Aim key</string>

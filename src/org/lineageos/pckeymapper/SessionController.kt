@@ -254,11 +254,17 @@ class SessionController(private val service: KeyMapperService) {
      * It takes the gamepad sticks while the layout reads an axis (and while the editor waits for one).
      */
     private fun syncMouseConsumed() {
-        val mouse = if (isCaptured || isHidingInput()) InputDevice.SOURCE_MOUSE else 0
+        val mouse = if (isCaptured || isHidingInput() || isFollowingPointer()) InputDevice.SOURCE_MOUSE else 0
         val sources = mouse or if (isReadingPadAxes()) InputDevice.SOURCE_JOYSTICK else 0
         if (sources == consumedSources) return
         consumedSources = sources
         service.setMotionSources(sources)
+    }
+
+    /** A skill cast held needs the pointer position, so the mouse comes to the service for as long as the key is down. */
+    private fun isFollowingPointer(): Boolean {
+        val current = game ?: return false
+        return !current.isPaused && current.engine.wantsPointer
     }
 
     private fun isReadingPadAxes(): Boolean {
@@ -364,9 +370,17 @@ class SessionController(private val service: KeyMapperService) {
 
     private fun routeMouse(event: MotionEvent) {
         val current = game?.takeUnless { it.isPaused } ?: return
+        if (current.engine.wantsPointer) trackPointer(current, event)
         if (current.engine.isAimActive) return AIM_ROUTES[event.actionMasked]?.invoke(current.engine, event) ?: Unit
         if (!current.profile.isInputHidden) return
         TOUCH_ROUTES[event.actionMasked]?.invoke(this, current, event)
+    }
+
+    /** A skill held follows the pointer: its place in the window goes to the engine on every move. */
+    private fun trackPointer(game: ActiveGame, event: MotionEvent) {
+        if (event.actionMasked !in POINTER_ACTIONS) return
+        val (x, y) = fractionOf(game, event)
+        game.engine.onPointer(x, y)
     }
 
     private fun fractionOf(game: ActiveGame, event: MotionEvent): Pair<Float, Float> {
@@ -410,6 +424,7 @@ class SessionController(private val service: KeyMapperService) {
         const val POLL_MS = 1000L
         const val TICK_MS = 30L
         const val AUTOFIRE_TICK_MS = 15L
+        val POINTER_ACTIONS = setOf(MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE)
         const val SCROLL_STEP = 0.08f
         const val SCROLL_MS = 40L
         const val EVENT_DEBOUNCE_MS = 120L

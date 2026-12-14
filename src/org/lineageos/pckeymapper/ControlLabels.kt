@@ -10,6 +10,7 @@ import org.lineageos.pckeymapper.core.FreeLookControl
 import org.lineageos.pckeymapper.core.JoystickControl
 import org.lineageos.pckeymapper.core.PinchControl
 import org.lineageos.pckeymapper.core.ScrollControl
+import org.lineageos.pckeymapper.core.SkillControl
 import org.lineageos.pckeymapper.core.SwipeControl
 import org.lineageos.pckeymapper.core.TapControl
 
@@ -45,11 +46,26 @@ object ControlLabels {
                 stickAt(space, aim.stick, space.bounds.centerX(), space.bounds.top + 24f),
             )
         },
+        SkillControl.KIND to { control, space -> layoutSkill(control as SkillControl, space) },
         FreeLookControl.KIND to { control, space -> layoutFreeLook(control as FreeLookControl, space) },
         ScrollControl.KIND to { control, space -> layoutScroll(control as ScrollControl, space) },
         SwipeControl.KIND to { control, space -> layoutSwipe(control as SwipeControl, space) },
         PinchControl.KIND to { control, space -> layoutPinch(control as PinchControl, space) },
     )
+
+    /** The skill key on the button, the cancel key under it; a dot for the center and the cancel button. */
+    private fun layoutSkill(skill: SkillControl, space: LabelSpace): List<LabelAt> {
+        val r = space.bounds
+        val center = space.place(skill.centerX, skill.centerY)
+        val cancelAt = if (skill.cancelX != null && skill.cancelY != null) space.place(skill.cancelX, skill.cancelY) else null
+        val cancelName = space.context.getString(R.string.label_cancel)
+        return listOfNotNull(
+            keyAt(space.labels, skill.binding, r.centerX(), r.centerY() + 8f),
+            skill.cancelKey?.let { keyAt(space.labels, it, r.centerX(), r.bottom + 22f).let { l -> l.copy(text = cancelName + " " + l.text, cap = l.cap?.let { c -> "$cancelName $c" }) } },
+            LabelAt(space.context.getString(R.string.label_center), center.x, center.y + 8f, cap = null),
+            cancelAt?.let { LabelAt(cancelName, it.x, it.y + 8f, cap = null) },
+        )
+    }
 
     /** The key at the top of the region (it is a cap over the game), the sensitivity in the middle in the editor only. */
     private fun layoutFreeLook(look: FreeLookControl, space: LabelSpace): List<LabelAt> {

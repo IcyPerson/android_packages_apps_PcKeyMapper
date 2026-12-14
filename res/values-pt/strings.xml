@@ -35,6 +35,16 @@
     <string name="slot_stick">o direcional analógico</string>
     <string name="editor_move_stick">Mova o direcional analógico do controle.</string>
     <string name="editor_stick">Direcional analógico</string>
+    <string name="editor_add_skill">Habilidade</string>
+    <string name="slot_skill">a habilidade</string>
+    <string name="slot_skill_cancel">cancelar a habilidade (opcional)</string>
+    <string name="editor_skill_center">Ponto central</string>
+    <string name="editor_skill_cancel">Ponto de cancelar</string>
+    <string name="editor_skill_no_cancel">Sem ponto de cancelar</string>
+    <string name="editor_click_point">Clique no lugar do jogo. Esc cancela.</string>
+    <string name="editor_skill_status">Habilidade. O ponteiro arrasta o dedo até %1$d%% da janela a partir do ponto central. Use Passo - e Passo + para mudar.</string>
+    <string name="label_center">Centro</string>
+    <string name="label_cancel">Cancelar</string>
     <string name="editor_assign">Definir tecla</string>
     <string name="editor_delete">Excluir</string>
     <string name="editor_aim_key">Tecla da mira</string>

@@ -20,6 +20,11 @@ sealed interface Control {
     /** True when an analog stick can be assigned to it (apart from the slots): the joystick, the aim, the free look. */
     val hasStick: Boolean get() = false
 
+    /** Points the editor sets by a click on the game (apart from the slots), like the center of a skill cast. */
+    val pointSlots: List<String> get() = emptyList()
+
+    fun withPoint(slot: String, x: Float?, y: Float?): Control = this
+
     fun createHandler(env: EngineEnv): ControlHandler
     fun findBounds(window: WindowSize): PxRect
 
@@ -427,5 +432,96 @@ data class FreeLookControl(
     companion object {
         const val KIND = "look"
         const val SLOT_KEY = "look"
+    }
+}
+
+/**
+ * A MOBA style skill cast. Holding the key puts a finger on the skill button; the mouse pointer, seen from the
+ * center point (usually the character), drags it: the farther the pointer from the center, the farther the finger
+ * from the button, up to [reach] when the pointer is [range] away. Letting go of the key lifts the finger, which
+ * casts. With a cancel point (the game's cancel button), the pointer over that spot, or the cancel key, puts the
+ * finger there instead, so the cast is dropped.
+ */
+data class SkillControl(
+    override val id: String,
+    /** The skill button of the game. */
+    val x: Float,
+    val y: Float,
+    /** How far the finger can go from the button, as a fraction of the short side of the window. */
+    val reach: Float = DEFAULT_REACH,
+    /** Where the pointer distance is measured from: usually the character. */
+    val centerX: Float = 0.5f,
+    val centerY: Float = 0.5f,
+    /** The pointer distance from the center that stands for the full [reach], as a fraction of the short side. */
+    val range: Float = DEFAULT_RANGE,
+    val binding: Binding.Digital? = null,
+    val cancelKey: Binding.Digital? = null,
+    /** The cancel button of the game, or null when the skill has none. */
+    val cancelX: Float? = null,
+    val cancelY: Float? = null,
+) : Control {
+    override val kind = KIND
+    override val slots = listOf(SLOT_KEY, SLOT_CANCEL)
+    override val pointSlots = listOf(POINT_CENTER, POINT_CANCEL)
+
+    override fun createHandler(env: EngineEnv): ControlHandler = SkillHandler(this, env)
+
+    override fun findBounds(window: WindowSize) = Geometry.buildCircle(x, y, reach, window)
+
+    /** The button circle, the center point and the cancel point each pick the control. */
+    override fun isHit(px: Float, py: Float, window: WindowSize): Boolean {
+        val pad = POINT_PAD * window.shortSide
+        val isNear = { fx: Float, fy: Float -> hypot(px - fx * window.width, py - fy * window.height) <= pad }
+        val isOnCancel = cancelX != null && cancelY != null && isNear(cancelX, cancelY)
+        return findBounds(window).isContaining(px, py) || isNear(centerX, centerY) || isOnCancel
+    }
+
+    /** Everything moves together: the button, the center and the cancel point. */
+    override fun moved(dx: Float, dy: Float): Control {
+        val xs = listOfNotNull(x, centerX, cancelX)
+        val ys = listOfNotNull(y, centerY, cancelY)
+        val shiftX = Geometry.clampRange(dx, -xs.min(), 1f - xs.max())
+        val shiftY = Geometry.clampRange(dy, -ys.min(), 1f - ys.max())
+        return copy(
+            x = x + shiftX, y = y + shiftY, centerX = centerX + shiftX, centerY = centerY + shiftY,
+            cancelX = cancelX?.plus(shiftX), cancelY = cancelY?.plus(shiftY),
+        )
+    }
+
+    override fun resizedTo(px: Float, py: Float, window: WindowSize) =
+        copy(reach = Geometry.clampRange(Geometry.findRadiusTo(x, y, px, py, window), Geometry.MIN_RADIUS, Geometry.MAX_RADIUS))
+
+    override fun findBinding(slot: String): Binding? = if (slot == SLOT_KEY) binding else cancelKey
+
+    override fun withBinding(slot: String, binding: Binding?): Control {
+        val key = binding as? Binding.Digital
+        return if (slot == SLOT_KEY) copy(binding = key) else copy(cancelKey = key)
+    }
+
+    override fun withPoint(slot: String, x: Float?, y: Float?): Control = when (slot) {
+        POINT_CENTER -> if (x == null || y == null) this else copy(centerX = Geometry.clampUnit(x), centerY = Geometry.clampUnit(y))
+        POINT_CANCEL -> copy(cancelX = x?.let(Geometry::clampUnit), cancelY = y?.let(Geometry::clampUnit))
+        else -> this
+    }
+
+    fun steppedBy(delta: Float) = copy(range = roundRange(range + delta))
+
+    companion object {
+        const val KIND = "skill"
+        const val SLOT_KEY = "skill"
+        const val SLOT_CANCEL = "cancel"
+        const val POINT_CENTER = "center"
+        const val POINT_CANCEL = "cancelPoint"
+        const val DEFAULT_REACH = 0.08f
+        const val DEFAULT_RANGE = 0.3f
+        const val MIN_RANGE = 0.1f
+        const val MAX_RANGE = 0.8f
+        const val RANGE_DELTA = 0.05f
+
+        /** How close the pointer must be to the cancel point to drop the cast, as a fraction of the short side. */
+        const val CANCEL_ZONE = 0.05f
+        const val POINT_PAD = 0.03f
+
+        fun roundRange(value: Float): Float = Math.round(Geometry.clampRange(value, MIN_RANGE, MAX_RANGE) * 100f) / 100f
     }
 }

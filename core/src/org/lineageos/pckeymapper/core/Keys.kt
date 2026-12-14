@@ -11,6 +11,7 @@ object KeyCodes {
     const val E = 33
     const val K = 39
     const val M = 41
+    const val Q = 45
     const val S = 47
     const val W = 51
     const val F1 = 131

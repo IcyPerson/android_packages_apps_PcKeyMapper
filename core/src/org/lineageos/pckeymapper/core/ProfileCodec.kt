@@ -168,6 +168,41 @@ object AimCodec : ControlCodec {
     }
 }
 
+object SkillCodec : ControlCodec {
+    override val kind = SkillControl.KIND
+
+    override fun encode(control: Control): Map<String, Any?> {
+        val skill = control as SkillControl
+        return mapOf(
+            "x" to skill.x, "y" to skill.y, "reach" to skill.reach,
+            "centerX" to skill.centerX, "centerY" to skill.centerY, "range" to skill.range,
+            "key" to skill.binding?.encode(), "cancelKey" to skill.cancelKey?.encode(),
+            "cancelX" to skill.cancelX, "cancelY" to skill.cancelY,
+        )
+    }
+
+    override fun decode(id: String, fields: Map<String, Any?>): Control {
+        val cancelX = (fields["cancelX"] as? Number)?.toFloat()
+        val cancelY = (fields["cancelY"] as? Number)?.toFloat()
+        val hasCancel = cancelX != null && cancelY != null
+        return SkillControl(
+            id = id,
+            x = Geometry.clampUnit(fields.readFloat("x", 0.8f)),
+            y = Geometry.clampUnit(fields.readFloat("y", 0.8f)),
+            reach = Geometry.clampRange(
+                fields.readFloat("reach", SkillControl.DEFAULT_REACH), Geometry.MIN_RADIUS, Geometry.MAX_RADIUS,
+            ),
+            centerX = Geometry.clampUnit(fields.readFloat("centerX", 0.5f)),
+            centerY = Geometry.clampUnit(fields.readFloat("centerY", 0.5f)),
+            range = SkillControl.roundRange(fields.readFloat("range", SkillControl.DEFAULT_RANGE)),
+            binding = fields.readKey("key"),
+            cancelKey = fields.readKey("cancelKey"),
+            cancelX = if (hasCancel) Geometry.clampUnit(cancelX!!) else null,
+            cancelY = if (hasCancel) Geometry.clampUnit(cancelY!!) else null,
+        )
+    }
+}
+
 object FreeLookCodec : ControlCodec {
     override val kind = FreeLookControl.KIND
 
@@ -197,7 +232,7 @@ object FreeLookCodec : ControlCodec {
 /** Profile and settings files. A file that does not parse gives null, never a half profile. */
 object ProfileCodec {
     const val VERSION = 1
-    private val CODECS: Map<String, ControlCodec> = listOf(TapCodec, JoystickCodec, AimCodec, ScrollCodec, SwipeCodec, PinchCodec, FreeLookCodec).associateBy { it.kind }
+    private val CODECS: Map<String, ControlCodec> = listOf(TapCodec, JoystickCodec, AimCodec, ScrollCodec, SwipeCodec, PinchCodec, FreeLookCodec, SkillCodec).associateBy { it.kind }
 
     fun encode(profile: Profile): String = MiniJson.write(
         mapOf(
