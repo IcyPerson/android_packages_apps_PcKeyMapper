@@ -1,6 +1,7 @@
 package org.lineageos.pckeymapper.core
 
 import kotlin.math.hypot
+import kotlin.math.min
 
 enum class TouchAction { DOWN, MOVE, UP }
 
@@ -90,6 +91,15 @@ interface ControlHandler {
     /** True while this control holds the mouse for itself (free look). */
     val isLooking: Boolean get() = false
 
+    /** True when [isLooking] needs the mouse captured. A look held from a gamepad does not. */
+    val needsMouseForLook: Boolean get() = true
+
+    /** The analog axes this control reads. */
+    val axes: List<Int> get() = emptyList()
+
+    /** An analog axis moved: [value] is -1 to 1 (0 to 1 for a trigger). */
+    fun onAxis(axis: Int, value: Float) {}
+
     /** Some control started or stopped looking: the normal aim lets its finger go while another one looks. */
     fun onLookChanged(isOtherLooking: Boolean) {}
 
@@ -165,24 +175,101 @@ class TapHandler(private val control: TapControl, private val env: EngineEnv) : 
     }
 }
 
+/** The two axes of an analog stick, with a dead zone: the deflection is 0 inside it and grows to 1 at the edge. */
+class StickInput(private val stick: Binding.Stick?) {
+    private var rawX = 0f
+    private var rawY = 0f
+
+    val axes: List<Int> = listOfNotNull(stick?.x, stick?.y)
+
+    fun set(axis: Int, value: Float) {
+        if (axis == stick?.x) rawX = value
+        if (axis == stick?.y) rawY = value
+    }
+
+    val isDeflected: Boolean get() = hypot(rawX, rawY) > DEAD_ZONE
+
+    /** How far the stick is pushed, 0 to 1, with the dead zone taken out. */
+    val magnitude: Float
+        get() {
+            val length = min(hypot(rawX, rawY), 1f)
+            return if (length <= DEAD_ZONE) 0f else (length - DEAD_ZONE) / (1f - DEAD_ZONE)
+        }
+
+    /** The direction the stick points, as a unit vector (0, 0 when it is not pushed). */
+    val direction: Pair<Float, Float>
+        get() {
+            val length = hypot(rawX, rawY)
+            return if (length <= DEAD_ZONE) 0f to 0f else rawX / length to rawY / length
+        }
+
+    fun reset() {
+        rawX = 0f
+        rawY = 0f
+    }
+
+    companion object {
+        const val DEAD_ZONE = 0.15f
+    }
+}
+
+/** A stick that turns a camera finger: the deflection is a speed, applied on each tick. */
+class StickLook(private val env: EngineEnv, stick: Binding.Stick?) {
+    private val input = StickInput(stick)
+    private var lastAt = 0L
+
+    val axes: List<Int> get() = input.axes
+    val isDeflected: Boolean get() = input.isDeflected
+
+    fun onAxis(axis: Int, value: Float) {
+        val wasDeflected = input.isDeflected
+        input.set(axis, value)
+        if (!wasDeflected && input.isDeflected) lastAt = env.clock()
+    }
+
+    fun drive(now: Long, look: LookFinger) {
+        if (!input.isDeflected) return
+        val seconds = (now - lastAt).coerceIn(0L, MAX_STEP_MS) / 1000f
+        lastAt = now
+        val (dx, dy) = input.direction
+        val speed = input.magnitude * SPEED_PX_PER_S * seconds
+        look.move(dx * speed, dy * speed)
+    }
+
+    fun reset() = input.reset()
+
+    companion object {
+        /** Pixels of mouse movement a fully pushed stick stands for, per second. */
+        const val SPEED_PX_PER_S = 1400f
+        const val MAX_STEP_MS = 50L
+    }
+}
+
 class JoystickHandler(private val control: JoystickControl, private val env: EngineEnv) : ControlHandler {
     private val finger = HeldFinger(env)
     private val held = mutableSetOf<Binding>()
+    private val stick = StickInput(control.stick)
     override val bindings = listOfNotNull(control.up, control.left, control.down, control.right)
+    override val axes: List<Int> get() = stick.axes
 
     override fun onBinding(binding: Binding, isDown: Boolean) {
         if (isDown) held.add(binding) else held.remove(binding)
         refresh()
     }
 
+    override fun onAxis(axis: Int, value: Float) {
+        stick.set(axis, value)
+        refresh()
+    }
+
+    /** The analog stick wins while it is pushed (the distance follows the deflection); the keys always reach the edge. */
     private fun refresh() {
-        val dx = axisOf(control.right, control.left)
-        val dy = axisOf(control.down, control.up)
+        val (dx, dy) = if (stick.isDeflected) stick.direction else keyDirection()
         if (dx == 0f && dy == 0f) return release()
         val window = env.window()
         if (window.isEmpty) return
         val length = hypot(dx, dy)
-        val reach = control.radius * window.shortSide
+        val reach = control.radius * window.shortSide * (if (stick.isDeflected) stick.magnitude else 1f)
         if (!finger.isDown) {
             if (!finger.press(control.x, control.y)) return
         }
@@ -191,6 +278,8 @@ class JoystickHandler(private val control: JoystickControl, private val env: Eng
             Geometry.clampUnit(control.y + dy / length * reach / window.height),
         )
     }
+
+    private fun keyDirection() = axisOf(control.right, control.left) to axisOf(control.down, control.up)
 
     private fun axisOf(positive: Binding?, negative: Binding?): Float =
         (if (positive in held) 1f else 0f) - (if (negative in held) 1f else 0f)
@@ -202,6 +291,7 @@ class JoystickHandler(private val control: JoystickControl, private val env: Eng
 
     override fun releaseAll() {
         held.clear()
+        stick.reset()
         finger.lift()
     }
 }
@@ -257,20 +347,32 @@ class AimHandler(private val control: AimControl, private val env: EngineEnv) : 
     private val look = LookFinger(
         env, control.left, control.top, control.right, control.bottom, control.sensitivity, control.sensitivityY,
     )
+    private val pad = StickLook(env, control.stick)
+    private var isOtherLooking = false
     override val bindings = emptyList<Binding>()
-    override val isActive: Boolean get() = look.isDown
+    override val axes: List<Int> get() = pad.axes
+    override val isActive: Boolean get() = look.isDown || pad.isDeflected
 
     override fun onMouseMove(dx: Float, dy: Float) = look.move(dx, dy)
 
-    override fun onTick(now: Long) = look.onTick(now)
+    override fun onAxis(axis: Int, value: Float) = pad.onAxis(axis, value)
+
+    override fun onTick(now: Long) {
+        if (!isOtherLooking) pad.drive(now, look)
+        look.onTick(now)
+    }
 
     override fun onAimChanged() = look.lift()
 
     override fun onLookChanged(isOtherLooking: Boolean) {
+        this.isOtherLooking = isOtherLooking
         if (isOtherLooking) look.lift()
     }
 
-    override fun releaseAll() = look.lift()
+    override fun releaseAll() {
+        pad.reset()
+        look.lift()
+    }
 }
 
 /** Free look: the key held turns the mouse into its own camera finger. The engine switches aim on for it and back. */
@@ -278,10 +380,13 @@ class FreeLookHandler(private val control: FreeLookControl, private val env: Eng
     private val look = LookFinger(
         env, control.left, control.top, control.right, control.bottom, control.sensitivity, control.sensitivityY,
     )
+    private val pad = StickLook(env, control.stick)
     private var isHeld = false
     override val bindings = listOfNotNull(control.binding)
     override val isLooking: Boolean get() = isHeld
-    override val isActive: Boolean get() = isHeld && look.isDown
+    override val needsMouseForLook: Boolean get() = control.binding is Binding.Key
+    override val axes: List<Int> get() = pad.axes
+    override val isActive: Boolean get() = isHeld && (look.isDown || pad.isDeflected)
 
     override fun onBinding(binding: Binding, isDown: Boolean) {
         if (isHeld == isDown) return
@@ -292,15 +397,21 @@ class FreeLookHandler(private val control: FreeLookControl, private val env: Eng
 
     override fun onMouseMove(dx: Float, dy: Float) = look.move(dx, dy)
 
-    override fun onTick(now: Long) = look.onTick(now)
+    override fun onAxis(axis: Int, value: Float) = pad.onAxis(axis, value)
+
+    override fun onTick(now: Long) {
+        if (isHeld) pad.drive(now, look)
+        look.onTick(now)
+    }
 
     /** The mouse was given back while the key was held (the aim key): the look ends. */
     override fun onAimChanged() {
-        if (env.isAimActive() || !isHeld) return
+        if (env.isAimActive() || !isHeld || !needsMouseForLook) return
         releaseAll()
     }
 
     override fun releaseAll() {
+        pad.reset()
         look.lift()
         if (!isHeld) return
         isHeld = false
@@ -406,6 +517,28 @@ class KeyMapEngine(
         return dispatchBinding(Binding.Mouse(button), isDown)
     }
 
+    /** A gamepad button went down or up. True when the mapping takes it. */
+    fun onPadButton(keyCode: Int, isDown: Boolean): Boolean = dispatchBinding(Binding.Pad(keyCode), isDown)
+
+    /** True when some control of the layout reads a gamepad axis, so the host has to forward them. */
+    val usesPadAxes: Boolean get() = handlers.any { it.axes.isNotEmpty() } || byBinding.keys.any { it is Binding.Axis }
+
+    /**
+     * A gamepad axis moved. Analog controls read the value; a binding on one direction of the axis is down while
+     * the axis is pushed past ON_AT and up again below OFF_AT, so a worn stick or a trigger does not flutter.
+     */
+    fun onPadAxis(axis: Int, value: Float) {
+        handlers.filter { axis in it.axes }.forEach { it.onAxis(axis, value) }
+        AXIS_SIGNS.forEach { sign -> updateAxisButton(Binding.Axis(axis, sign), value * sign) }
+    }
+
+    private fun updateAxisButton(binding: Binding.Axis, pushed: Float) {
+        if (!byBinding.containsKey(binding)) return
+        val isDown = binding in held
+        if (!isDown && pushed >= AXIS_ON_AT) dispatchBinding(binding, true)
+        if (isDown && pushed <= AXIS_OFF_AT) dispatchBinding(binding, false)
+    }
+
     private fun dispatchBinding(binding: Binding, isDown: Boolean): Boolean {
         val targets = byBinding[binding] ?: return false
         val isRepeat = isDown && !held.add(binding)
@@ -434,7 +567,7 @@ class KeyMapEngine(
         val isLooking = handlers.any { it.isLooking }
         if (isLooking == isLookActive) return
         isLookActive = isLooking
-        if (isLooking && !aimActive) {
+        if (isLooking && !aimActive && handlers.any { it.isLooking && it.needsMouseForLook }) {
             isAimForcedByLook = true
             setAimActive(true)
         }
@@ -480,6 +613,9 @@ class KeyMapEngine(
         const val MOUSE_TOUCH_ID = 20
 
         // Stands for the aim toggle key in the held set (key code 0 is never a real key).
+        const val AXIS_ON_AT = 0.6f
+        const val AXIS_OFF_AT = 0.4f
+        private val AXIS_SIGNS = listOf(-1, 1)
         private val AIM_KEY = Binding.Key(KeyCodes.NONE)
         private val SCHEME_KEY = Binding.Key(-1)
     }

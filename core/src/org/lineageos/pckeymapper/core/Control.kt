@@ -17,6 +17,9 @@ sealed interface Control {
     /** True when the control moves fingers over time (autofire, gestures), so the engine needs a fast tick. */
     val isTimed: Boolean get() = false
 
+    /** True when an analog stick can be assigned to it (apart from the slots): the joystick, the aim, the free look. */
+    val hasStick: Boolean get() = false
+
     fun createHandler(env: EngineEnv): ControlHandler
     fun findBounds(window: WindowSize): PxRect
 
@@ -72,13 +75,16 @@ data class JoystickControl(
     val x: Float,
     val y: Float,
     val radius: Float = DEFAULT_RADIUS,
-    val up: Binding.Key? = null,
-    val left: Binding.Key? = null,
-    val down: Binding.Key? = null,
-    val right: Binding.Key? = null,
+    val up: Binding.Digital? = null,
+    val left: Binding.Digital? = null,
+    val down: Binding.Digital? = null,
+    val right: Binding.Digital? = null,
+    /** An analog stick: the deflection sets how far from the center the finger goes. */
+    val stick: Binding.Stick? = null,
 ) : Control {
     override val kind = KIND
     override val slots = listOf(SLOT_UP, SLOT_LEFT, SLOT_DOWN, SLOT_RIGHT)
+    override val hasStick: Boolean get() = true
 
     override fun createHandler(env: EngineEnv): ControlHandler = JoystickHandler(this, env)
 
@@ -90,12 +96,13 @@ data class JoystickControl(
     override fun resizedTo(px: Float, py: Float, window: WindowSize) =
         copy(radius = Geometry.findRadiusTo(x, y, px, py, window))
 
-    override fun findBinding(slot: String): Binding? = BINDINGS[slot]?.invoke(this)
+    override fun findBinding(slot: String): Binding? =
+        if (slot == Binding.Stick.SLOT) stick else BINDINGS[slot]?.invoke(this)
 
     override fun withBinding(slot: String, binding: Binding?): Control {
-        val key = binding as? Binding.Key
+        if (slot == Binding.Stick.SLOT) return copy(stick = binding as? Binding.Stick)
         val assign = ASSIGNERS[slot] ?: return this
-        return assign(this, key)
+        return assign(this, binding as? Binding.Digital)
     }
 
     companion object {
@@ -112,7 +119,7 @@ data class JoystickControl(
             SLOT_DOWN to { c -> c.down },
             SLOT_RIGHT to { c -> c.right },
         )
-        private val ASSIGNERS: Map<String, (JoystickControl, Binding.Key?) -> JoystickControl> = mapOf(
+        private val ASSIGNERS: Map<String, (JoystickControl, Binding.Digital?) -> JoystickControl> = mapOf(
             SLOT_UP to { c, k -> c.copy(up = k) },
             SLOT_LEFT to { c, k -> c.copy(left = k) },
             SLOT_DOWN to { c, k -> c.copy(down = k) },
@@ -137,9 +144,13 @@ data class AimControl(
     val bottom: Float,
     override val sensitivity: Float = 1f,
     override val sensitivityY: Float = sensitivity,
+    /** An analog stick that turns the camera: the deflection is the speed. */
+    val stick: Binding.Stick? = null,
 ) : Control, Sensitive {
     override val kind = KIND
     override val slots = emptyList<String>()
+    override val hasStick: Boolean get() = true
+    override val isTimed: Boolean get() = stick != null
 
     override fun createHandler(env: EngineEnv): ControlHandler = AimHandler(this, env)
 
@@ -159,9 +170,10 @@ data class AimControl(
         bottom = Geometry.clampRange(py / window.height, top + MIN_SIDE, 1f),
     )
 
-    override fun findBinding(slot: String): Binding? = null
+    override fun findBinding(slot: String): Binding? = stick.takeIf { slot == Binding.Stick.SLOT }
 
-    override fun withBinding(slot: String, binding: Binding?): Control = this
+    override fun withBinding(slot: String, binding: Binding?): Control =
+        if (slot == Binding.Stick.SLOT) copy(stick = binding as? Binding.Stick) else this
 
     companion object {
         const val KIND = "aim"
@@ -185,9 +197,9 @@ data class ScrollControl(
     /** Turns both keys and the wheel around: the first key scrolls down (or right). */
     val isReversed: Boolean = false,
     /** Scrolls up, or left when [isHorizontal]. */
-    val first: Binding.Key? = null,
+    val first: Binding.Digital? = null,
     /** Scrolls down, or right when [isHorizontal]. */
-    val second: Binding.Key? = null,
+    val second: Binding.Digital? = null,
     val usesWheel: Boolean = true,
 ) : Control {
     override val kind = KIND
@@ -217,7 +229,7 @@ data class ScrollControl(
     override fun findBinding(slot: String): Binding? = if (slot == SLOT_FIRST) first else second
 
     override fun withBinding(slot: String, binding: Binding?): Control {
-        val key = binding as? Binding.Key
+        val key = binding as? Binding.Digital
         return if (slot == SLOT_FIRST) copy(first = key) else copy(second = key)
     }
 
@@ -254,7 +266,7 @@ data class SwipeControl(
     val toX: Float,
     val toY: Float,
     val durationMs: Int = DEFAULT_DURATION_MS,
-    val binding: Binding.Key? = null,
+    val binding: Binding.Digital? = null,
 ) : Control {
     override val kind = KIND
     override val slots = listOf(SLOT_KEY)
@@ -295,7 +307,7 @@ data class SwipeControl(
 
     override fun findBinding(slot: String): Binding? = binding
 
-    override fun withBinding(slot: String, binding: Binding?) = copy(binding = binding as? Binding.Key)
+    override fun withBinding(slot: String, binding: Binding?) = copy(binding = binding as? Binding.Digital)
 
     /** Cycles through the steps; a value from an edited file that is not a step starts the cycle over. */
     fun withNextDuration(): SwipeControl =
@@ -324,8 +336,8 @@ data class PinchControl(
     val radius: Float = DEFAULT_RADIUS,
     /** How much of the radius each finger travels, from 0.1 to 0.9. */
     val step: Float = DEFAULT_STEP,
-    val zoomIn: Binding.Key? = null,
-    val zoomOut: Binding.Key? = null,
+    val zoomIn: Binding.Digital? = null,
+    val zoomOut: Binding.Digital? = null,
     val usesWheel: Boolean = false,
 ) : Control {
     override val kind = KIND
@@ -345,7 +357,7 @@ data class PinchControl(
     override fun findBinding(slot: String): Binding? = if (slot == SLOT_IN) zoomIn else zoomOut
 
     override fun withBinding(slot: String, binding: Binding?): Control {
-        val key = binding as? Binding.Key
+        val key = binding as? Binding.Digital
         return if (slot == SLOT_IN) copy(zoomIn = key) else copy(zoomOut = key)
     }
 
@@ -380,10 +392,14 @@ data class FreeLookControl(
     val bottom: Float,
     override val sensitivity: Float = 1f,
     override val sensitivityY: Float = sensitivity,
-    val binding: Binding.Key? = null,
+    val binding: Binding.Digital? = null,
+    /** An analog stick that moves the look finger while the key is held. */
+    val stick: Binding.Stick? = null,
 ) : Control, Sensitive {
     override val kind = KIND
     override val slots = listOf(SLOT_KEY)
+    override val hasStick: Boolean get() = true
+    override val isTimed: Boolean get() = stick != null
 
     override fun createHandler(env: EngineEnv): ControlHandler = FreeLookHandler(this, env)
 
@@ -401,9 +417,10 @@ data class FreeLookControl(
         bottom = Geometry.clampRange(py / window.height, top + AimControl.MIN_SIDE, 1f),
     )
 
-    override fun findBinding(slot: String): Binding? = binding
+    override fun findBinding(slot: String): Binding? = if (slot == Binding.Stick.SLOT) stick else binding
 
-    override fun withBinding(slot: String, binding: Binding?) = copy(binding = binding as? Binding.Key)
+    override fun withBinding(slot: String, binding: Binding?): Control =
+        if (slot == Binding.Stick.SLOT) copy(stick = binding as? Binding.Stick) else copy(binding = binding as? Binding.Digital)
 
     override fun withSensitivity(x: Float, y: Float) = copy(sensitivity = x, sensitivityY = y)
 

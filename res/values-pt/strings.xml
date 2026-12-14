@@ -32,6 +32,9 @@
     <string name="slot_look">olhar livre</string>
     <string name="editor_add_look">Olhar livre</string>
     <string name="editor_look_label">Olhar livre x%1$.1f / y%2$.1f</string>
+    <string name="slot_stick">o direcional analógico</string>
+    <string name="editor_move_stick">Mova o direcional analógico do controle.</string>
+    <string name="editor_stick">Direcional analógico</string>
     <string name="editor_assign">Definir tecla</string>
     <string name="editor_delete">Excluir</string>
     <string name="editor_aim_key">Tecla da mira</string>

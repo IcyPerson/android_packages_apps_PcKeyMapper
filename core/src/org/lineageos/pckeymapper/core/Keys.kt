@@ -56,11 +56,40 @@ data class Hotkey(val meta: Int, val keyCode: Int) {
     }
 }
 
-/** What a control listens to: a keyboard key or a mouse button. */
+/** Gamepad axes the core names (the values of android.view.MotionEvent.AXIS_*). */
+object PadAxes {
+    const val X = 0
+    const val Y = 1
+    const val Z = 11
+    const val RX = 12
+    const val RY = 13
+    const val RZ = 14
+    const val HAT_X = 15
+    const val HAT_Y = 16
+    const val LTRIGGER = 17
+    const val RTRIGGER = 18
+    const val GAS = 22
+    const val BRAKE = 23
+
+    /** The two axes of each stick (and of the hat), by either one of them. Moving a stick picks its pair. */
+    private val PAIRS: Map<Int, Pair<Int, Int>> = listOf(
+        X to Y, Z to RZ, RX to RY, HAT_X to HAT_Y,
+    ).flatMap { pair -> listOf(pair.first to pair, pair.second to pair) }.toMap()
+
+    fun findStickOf(axis: Int): Binding.Stick? = PAIRS[axis]?.let { Binding.Stick(it.first, it.second) }
+
+    /** Every axis a profile can ask the pad for, so the host knows which ones to forward. */
+    val ALL: Set<Int> = setOf(X, Y, Z, RX, RY, RZ, HAT_X, HAT_Y, LTRIGGER, RTRIGGER, GAS, BRAKE)
+}
+
+/** What a control listens to: a keyboard key, a mouse button, a gamepad button or axis, or an analog stick. */
 sealed interface Binding {
     fun encode(): String
 
-    data class Key(val keyCode: Int) : Binding {
+    /** A binding that is either down or up: a key, a gamepad button, or one direction of a gamepad axis. */
+    sealed interface Digital : Binding
+
+    data class Key(val keyCode: Int) : Digital {
         override fun encode() = "key:$keyCode"
     }
 
@@ -68,17 +97,38 @@ sealed interface Binding {
         override fun encode() = "mouse:$button"
     }
 
+    /** A gamepad button (KEYCODE_BUTTON_*, or the pad's own d-pad keys). */
+    data class Pad(val keyCode: Int) : Digital {
+        override fun encode() = "pad:$keyCode"
+    }
+
+    /** One direction of a gamepad axis, down while it is pushed past half way: a trigger, the hat, a stick as keys. */
+    data class Axis(val axis: Int, val sign: Int) : Digital {
+        override fun encode() = "axis:$axis:$sign"
+    }
+
+    /** Both axes of one analog stick: the deflection is the value, not just on or off. */
+    data class Stick(val x: Int, val y: Int) : Binding {
+        override fun encode() = "stick:$x:$y"
+
+        companion object {
+            const val SLOT = "stick"
+        }
+    }
+
     companion object {
-        private val PARSERS: Map<String, (Int) -> Binding> = mapOf(
-            "key" to ::Key,
-            "mouse" to ::Mouse,
+        private val PARSERS: Map<String, (List<Int>) -> Binding?> = mapOf(
+            "key" to { v -> v.singleOrNull()?.let(::Key) },
+            "mouse" to { v -> v.singleOrNull()?.let(::Mouse) },
+            "pad" to { v -> v.singleOrNull()?.let(::Pad) },
+            "axis" to { v -> v.takeIf { it.size == 2 && it[1] in listOf(-1, 1) }?.let { Axis(it[0], it[1]) } },
+            "stick" to { v -> v.takeIf { it.size == 2 }?.let { Stick(it[0], it[1]) } },
         )
 
         fun parse(text: String?): Binding? {
             val parts = text?.split(":") ?: return null
-            if (parts.size != 2) return null
-            val value = parts[1].toIntOrNull() ?: return null
-            return PARSERS[parts[0]]?.invoke(value)
+            val numbers = parts.drop(1).map { it.toIntOrNull() ?: return null }
+            return PARSERS[parts.first()]?.invoke(numbers)
         }
     }
 }

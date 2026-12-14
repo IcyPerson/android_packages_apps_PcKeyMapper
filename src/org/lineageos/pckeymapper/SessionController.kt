@@ -2,6 +2,7 @@ package org.lineageos.pckeymapper
 
 import android.content.pm.PackageManager
 import android.hardware.input.InputManager
+import android.view.InputDevice
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -16,6 +17,7 @@ import kotlinx.coroutines.launch
 import org.lineageos.pckeymapper.core.Hotkey
 import org.lineageos.pckeymapper.core.KeyMapEngine
 import org.lineageos.pckeymapper.core.KeymapperSettings
+import org.lineageos.pckeymapper.core.PadAxes
 import org.lineageos.pckeymapper.core.Profile
 import org.lineageos.pckeymapper.core.WindowSize
 
@@ -44,7 +46,7 @@ class SessionController(private val service: KeyMapperService) {
     private var pendingEditor: PendingEditor? = null
     private var isCaptured = false
     private var isTicking = false
-    private var isMouseConsumed = false
+    private var consumedSources = 0
     private val swallowedKeys = mutableSetOf<Int>()
     private val dismissedHints = mutableSetOf<String>()
 
@@ -192,6 +194,7 @@ class SessionController(private val service: KeyMapperService) {
         val profile = store.findProfile(window.packageName) ?: Profile(window.packageName, findLabel(window.packageName))
         editorPackage = window.packageName
         editor = EditorOverlay(service, window, profile, labels, ::saveFromEditor, ::closeEditor).also { it.show() }
+        syncMouseConsumed()
     }
 
     private fun saveFromEditor(profile: Profile) {
@@ -208,6 +211,7 @@ class SessionController(private val service: KeyMapperService) {
         editor?.dismiss()
         editor = null
         editorPackage = null
+        syncMouseConsumed()
     }
 
     private fun findLabel(packageName: String): String = runCatching {
@@ -218,6 +222,7 @@ class SessionController(private val service: KeyMapperService) {
     /** The mouse is consumed (and the pointer hidden) exactly while the aim is on and the mapping runs. */
     private fun syncAim() {
         syncTick()
+        syncMouseConsumed()
         val current = game
         val wantsCapture = current != null && !current.isPaused && current.engine.isAimActive
         if (wantsCapture == isCaptured) return
@@ -244,12 +249,22 @@ class SessionController(private val service: KeyMapperService) {
 
     private fun findTickMs() = if (game?.engine?.needsFastTick == true) AUTOFIRE_TICK_MS else TICK_MS
 
-    /** The service takes the mouse from the game while aiming, and while the hidden mouse is turned into touches. */
+    /**
+     * The service takes the mouse from the game while aiming, and while the hidden mouse is turned into touches.
+     * It takes the gamepad sticks while the layout reads an axis (and while the editor waits for one).
+     */
     private fun syncMouseConsumed() {
-        val wantsConsume = isCaptured || isHidingInput()
-        if (wantsConsume == isMouseConsumed) return
-        isMouseConsumed = wantsConsume
-        service.setMouseConsumed(wantsConsume)
+        val mouse = if (isCaptured || isHidingInput()) InputDevice.SOURCE_MOUSE else 0
+        val sources = mouse or if (isReadingPadAxes()) InputDevice.SOURCE_JOYSTICK else 0
+        if (sources == consumedSources) return
+        consumedSources = sources
+        service.setMotionSources(sources)
+    }
+
+    private fun isReadingPadAxes(): Boolean {
+        if (editor != null) return true
+        val current = game ?: return false
+        return !current.isPaused && current.engine.usesPadAxes
     }
 
     private fun isHidingInput(): Boolean {
@@ -324,17 +339,27 @@ class SessionController(private val service: KeyMapperService) {
 
     private fun routeGame(event: KeyEvent): Boolean {
         val current = game?.takeUnless { it.isPaused } ?: return false
-        return current.engine.onKey(event.keyCode, event.action == KeyEvent.ACTION_DOWN)
+        val isDown = event.action == KeyEvent.ACTION_DOWN
+        if (event.isFromSource(InputDevice.SOURCE_GAMEPAD)) return current.engine.onPadButton(event.keyCode, isDown)
+        return current.engine.onKey(event.keyCode, isDown)
     }
 
     // Mouse (only arrives while the service consumes it: aiming, or the hidden mouse)
 
-    fun onMouseEvent(event: MotionEvent) {
+    fun onMotionEvent(event: MotionEvent) {
         try {
-            routeMouse(event)
+            if (event.isFromSource(InputDevice.SOURCE_JOYSTICK)) routePad(event) else routeMouse(event)
         } finally {
             syncTick()
         }
+    }
+
+    /** Sticks, triggers and the hat: every axis the profile can read goes to the engine, or to the editor that waits for one. */
+    private fun routePad(event: MotionEvent) {
+        val open = editor
+        if (open != null) return PadAxes.ALL.forEach { open.onPadAxis(it, event.getAxisValue(it)) }
+        val current = game?.takeUnless { it.isPaused } ?: return
+        PadAxes.ALL.forEach { current.engine.onPadAxis(it, event.getAxisValue(it)) }
     }
 
     private fun routeMouse(event: MotionEvent) {

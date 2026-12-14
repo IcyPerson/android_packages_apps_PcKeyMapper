@@ -13,6 +13,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.ContextThemeWrapper
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -29,6 +30,7 @@ import org.lineageos.pckeymapper.core.FreeLookControl
 import org.lineageos.pckeymapper.core.JoystickControl
 import org.lineageos.pckeymapper.core.KeyCodes
 import org.lineageos.pckeymapper.core.MouseButtons
+import org.lineageos.pckeymapper.core.PadAxes
 import org.lineageos.pckeymapper.core.PinchControl
 import org.lineageos.pckeymapper.core.Profile
 import org.lineageos.pckeymapper.core.PxPoint
@@ -102,7 +104,17 @@ class EditorOverlay(
         val action = KEY_ACTIONS[event.keyCode]?.takeUnless { isAssigning }
         if (action != null) return action(this)
         if (event.keyCode == KeyEvent.KEYCODE_ESCAPE) return onEscape()
-        if (isAssigning) assignKey(event.keyCode)
+        if (isAssigning) assignKey(event)
+    }
+
+    /** A pad axis moved while the editor waits for a binding: the first push past 0.6 is taken. */
+    fun onPadAxis(axis: Int, value: Float) {
+        if (pendingSlots.isEmpty() || Math.abs(value) < PAD_PUSH) return
+        val binding = when (pendingSlots.first()) {
+            Binding.Stick.SLOT -> PadAxes.findStickOf(axis)
+            else -> Binding.Axis(axis, if (value > 0f) 1 else -1)
+        } ?: return
+        assignBinding(binding, 0)
     }
 
     /** Typing the name of a layout: letters add, Delete takes one back, Enter keeps it, Escape drops it. */
@@ -132,13 +144,21 @@ class EditorOverlay(
         onClose()
     }
 
-    private fun assignKey(keyCode: Int) = assignBinding(Binding.Key(keyCode), keyCode)
+    /** A key of the keyboard, or a button of a gamepad. */
+    private fun assignKey(event: KeyEvent) {
+        val keyCode = event.keyCode
+        val isPad = event.isFromSource(InputDevice.SOURCE_GAMEPAD)
+        // The aim key and the layout key are keyboard keys: the engine reads them before the gamepad.
+        if (isPad && (isAssigningAimKey || isAssigningSchemeKey)) return
+        assignBinding(if (isPad) Binding.Pad(keyCode) else Binding.Key(keyCode), keyCode)
+    }
 
     private fun assignBinding(binding: Binding, keyCode: Int) {
         if (isAssigningAimKey) return finishAimKey(keyCode)
         if (isAssigningSchemeKey) return finishSchemeKey(keyCode)
         val control = selected ?: return cancelAssigning()
         val slot = pendingSlots.first()
+        if ((binding is Binding.Stick) != (slot == Binding.Stick.SLOT)) return
         profile = profile.replacedControl(control.withBinding(slot, binding))
         pendingSlots = pendingSlots.drop(1)
         refreshAll()
@@ -166,6 +186,15 @@ class EditorOverlay(
     private fun startAssigning() {
         val control = selected ?: return refreshStatus()
         pendingSlots = control.slots
+        refreshAll()
+    }
+
+    /** The analog stick of the selected control: move the stick to pick it. */
+    private fun startStick() {
+        selected?.takeIf { it.hasStick } ?: return refreshStatus()
+        pendingSlots = listOf(Binding.Stick.SLOT)
+        isAssigningAimKey = false
+        isAssigningSchemeKey = false
         refreshAll()
     }
 
@@ -330,6 +359,7 @@ class EditorOverlay(
         val aim = selected as? Sensitive
         val kindStatus = selected?.let { STATUS_TEXTS[it.kind]?.invoke(it, context) }
         return when {
+            pendingSlots.firstOrNull() == Binding.Stick.SLOT -> context.getString(R.string.editor_move_stick)
             isRenaming -> context.getString(R.string.editor_scheme_rename, renameText)
             isAssigningSchemeKey -> context.getString(R.string.editor_press_scheme_key)
             isAssigningAimKey -> context.getString(R.string.editor_press_aim_key)
@@ -379,6 +409,7 @@ class EditorOverlay(
                 ToolAction(R.string.editor_step_up, ToolStyle.PLAIN) { changeStep(1f) },
                 ToolAction(R.string.editor_direction_vertical, ToolStyle.PLAIN, KEY_DIRECTION, ::cycleDirection),
                 ToolAction(R.string.editor_wheel_on, ToolStyle.PLAIN, KEY_WHEEL, ::toggleWheel),
+                ToolAction(R.string.editor_stick, ToolStyle.PLAIN, onClick = ::startStick),
             ),
         )
         return LinearLayout(themed).apply {
@@ -643,6 +674,7 @@ class EditorOverlay(
         const val HANDLE_DP = 8
         const val END_DP = 12f
         const val SENSITIVITY_STEP = 0.1f
+        const val PAD_PUSH = 0.6f
 
         val AIM_AXES = listOf(
             AimAxis(R.string.editor_axis_both, isX = true, isY = true),
@@ -671,6 +703,7 @@ class EditorOverlay(
             PinchControl.SLOT_IN to R.string.slot_pinch_in,
             PinchControl.SLOT_OUT to R.string.slot_pinch_out,
             FreeLookControl.SLOT_KEY to R.string.slot_look,
+            Binding.Stick.SLOT to R.string.slot_stick,
         )
 
         // Keys that act in the editor when no key is being assigned.

@@ -37,6 +37,11 @@ overlays. The mapping rules live in `core/` (plain Kotlin, no Android) and `src/
     everything the old layout held lets go, the new controls and key labels take over, and a short note with
     the layout name shows at the top of the game (it never takes a touch). The aim state stays as it was. A game
     always starts on its first layout. Old profiles load as one layout.
+  - *Gamepad*: buttons (`KEYCODE_BUTTON_*` and the pad's d-pad keys) and axes (triggers, the hat, sticks as
+    on/off past 60%) are bindings like keys, in every *Set key* slot (press the button or push the axis). An
+    *Analog stick* can be added to a *Joystick* (the finger distance from the center follows the deflection,
+    with a 15% dead zone), to *Aim* and to *Free look* (the deflection is the camera speed). The aim key and
+    the layout key stay keyboard keys.
   - Mouse buttons are mapped like keys (a tap control assigned to *Left click* fires while aiming).
   - Several fingers at once with stable pointer ids: moving with the joystick while aiming and firing.
 - **Hint** at the top of the game window: which mode is on and how to open the editor. It fades by itself
@@ -90,6 +95,10 @@ pauses or resumes the mapping of the game in front. The shortcut keys never reac
    *Delete layout* removes the open one (the last one cannot be deleted); *Layout key* sets the key that
    switches layouts while playing. Up to 8 layouts. In the file, one unnamed layout is still saved as
    `controls`; more are saved as `schemes: [{name, controls}]` and `schemeKey` (version stays 1, both read).
+   *Gamepad*: with the control selected, *Set key* also takes a gamepad button or a pushed axis (a trigger
+   or the hat gives `Pad LT`, `Pad D-pad X-`). *Analog stick* (joystick, aim, free look) then waits for you to
+   move a stick of the gamepad: the left or right stick picks its two axes. A joystick with a stick follows the
+   deflection (a small push is a small step of the finger); the keys of the same joystick keep working.
 4. *Keys over the game* in the settings sets how strongly the keys show on the controls while you play
    (slide to *Off* to hide them). They never take a touch and go away when you pause.
 5. *Save*. The mapping is live. Press the aim key to capture the mouse, press it again to get it back.
@@ -150,6 +159,21 @@ Colors: the settings screen follows the system theme (`KeyMapperTheme` wraps it 
 a card also gets the scheme's content color). The overlays sit over a game, so they do not follow the theme:
 each piece of text is on its own dark scrim (toolbar, hint) or has a dark outline (control labels), and the
 editor's buttons use the dark device theme. The colors are in `OverlayColors`.
+
+### Gamepad input path (read in this tree's frameworks/base and frameworks/native)
+
+- **Buttons** reach `onKeyEvent` like the keyboard. A gamepad device gets the `KEYBOARD`, `DPAD` and `GAMEPAD`
+  classes in `InputDevice.cpp`, so `KeyboardInputMapper` makes its key events with the source
+  `SOURCE_KEYBOARD | SOURCE_DPAD | SOURCE_GAMEPAD`, and `AccessibilityInputFilter.getEventStreamState` accepts
+  them (`isFromSource(SOURCE_KEYBOARD)`), then `KeyboardInterceptor` hands them to the service. The session
+  tells a pad button from a key by `isFromSource(SOURCE_GAMEPAD)`.
+- **Sticks, triggers and the hat** are generic motion events of `SOURCE_JOYSTICK` (`JoystickInputMapper`).
+  `AccessibilityServiceInfo.setMotionEventSources` accepts `SOURCE_JOYSTICK`, and
+  `anyServiceWantsGenericMotionEvent` matches it, so `onMotionEvent` gets them while the app asks for it: only
+  while the layout reads an axis, or while the editor is open to assign one. They are consumed, not
+  observed: the game does not see the pad meanwhile (observing is `setObservedMotionEventSources`, hidden and
+  flagged, not used).
+- Not run on a real gamepad yet (no device was available).
 
 ### The engine tick is on demand
 

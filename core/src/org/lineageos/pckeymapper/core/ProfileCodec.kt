@@ -10,8 +10,11 @@ interface ControlCodec {
 private fun Map<String, Any?>.readFloat(name: String, fallback: Float): Float =
     (this[name] as? Number)?.toFloat() ?: fallback
 
-private fun Map<String, Any?>.readKey(name: String): Binding.Key? =
-    Binding.parse(this[name] as? String) as? Binding.Key
+private fun Map<String, Any?>.readKey(name: String): Binding.Digital? =
+    Binding.parse(this[name] as? String) as? Binding.Digital
+
+private fun Map<String, Any?>.readStick(): Binding.Stick? =
+    Binding.parse(this[Binding.Stick.SLOT] as? String) as? Binding.Stick
 
 object TapCodec : ControlCodec {
     override val kind = TapControl.KIND
@@ -44,6 +47,7 @@ object JoystickCodec : ControlCodec {
             "x" to stick.x, "y" to stick.y, "radius" to stick.radius,
             "up" to stick.up?.encode(), "left" to stick.left?.encode(),
             "down" to stick.down?.encode(), "right" to stick.right?.encode(),
+            Binding.Stick.SLOT to stick.stick?.encode(),
         )
     }
 
@@ -58,6 +62,7 @@ object JoystickCodec : ControlCodec {
         left = fields.readKey("left"),
         down = fields.readKey("down"),
         right = fields.readKey("right"),
+        stick = fields.readStick(),
     )
 }
 
@@ -145,6 +150,7 @@ object AimCodec : ControlCodec {
         return mapOf(
             "left" to aim.left, "top" to aim.top, "right" to aim.right, "bottom" to aim.bottom,
             "sensitivity" to aim.sensitivity, "sensitivityY" to aim.sensitivityY,
+            Binding.Stick.SLOT to aim.stick?.encode(),
         )
     }
 
@@ -156,7 +162,9 @@ object AimCodec : ControlCodec {
         if (right - left < AimControl.MIN_SIDE || bottom - top < AimControl.MIN_SIDE) return null
         val sensitivity = readSensitivity(fields, "sensitivity", 1f)
         // A profile saved before the axes were split has no sensitivityY: it keeps the one value for both.
-        return AimControl(id, left, top, right, bottom, sensitivity, readSensitivity(fields, "sensitivityY", sensitivity))
+        return AimControl(
+            id, left, top, right, bottom, sensitivity, readSensitivity(fields, "sensitivityY", sensitivity), fields.readStick(),
+        )
     }
 }
 
@@ -168,6 +176,7 @@ object FreeLookCodec : ControlCodec {
         return mapOf(
             "left" to look.left, "top" to look.top, "right" to look.right, "bottom" to look.bottom,
             "sensitivity" to look.sensitivity, "sensitivityY" to look.sensitivityY, "key" to look.binding?.encode(),
+            Binding.Stick.SLOT to look.stick?.encode(),
         )
     }
 
@@ -180,7 +189,7 @@ object FreeLookCodec : ControlCodec {
         val sensitivity = readSensitivity(fields, "sensitivity", 1f)
         return FreeLookControl(
             id, left, top, right, bottom, sensitivity, readSensitivity(fields, "sensitivityY", sensitivity),
-            fields.readKey("key"),
+            fields.readKey("key"), fields.readStick(),
         )
     }
 }

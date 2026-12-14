@@ -40,7 +40,10 @@ object ControlLabels {
         AimControl.KIND to { control, space ->
             val aim = control as AimControl
             val label = space.context.getString(R.string.editor_aim_label, aim.sensitivity, aim.sensitivityY)
-            listOf(LabelAt(label, space.bounds.centerX(), space.bounds.centerY(), cap = null))
+            listOfNotNull(
+                LabelAt(label, space.bounds.centerX(), space.bounds.centerY(), cap = null),
+                stickAt(space, aim.stick, space.bounds.centerX(), space.bounds.top + 24f),
+            )
         },
         FreeLookControl.KIND to { control, space -> layoutFreeLook(control as FreeLookControl, space) },
         ScrollControl.KIND to { control, space -> layoutScroll(control as ScrollControl, space) },
@@ -52,9 +55,10 @@ object ControlLabels {
     private fun layoutFreeLook(look: FreeLookControl, space: LabelSpace): List<LabelAt> {
         val r = space.bounds
         val sensitivity = space.context.getString(R.string.editor_look_label, look.sensitivity, look.sensitivityY)
-        return listOf(
+        return listOfNotNull(
             keyAt(space.labels, look.binding, r.centerX(), r.top + 24f),
             LabelAt(sensitivity, r.centerX(), r.centerY(), cap = null),
+            stickAt(space, look.stick, r.centerX(), r.top + 56f),
         )
     }
 
@@ -69,11 +73,12 @@ object ControlLabels {
         val r = space.bounds
         val labels = space.labels
         val reach = r.width() / 2f * 0.62f
-        return listOf(
+        return listOfNotNull(
             keyAt(labels, stick.up, r.centerX(), r.centerY() - reach),
             keyAt(labels, stick.left, r.centerX() - reach, r.centerY() + 8f),
             keyAt(labels, stick.down, r.centerX(), r.centerY() + reach + 16f),
             keyAt(labels, stick.right, r.centerX() + reach, r.centerY() + 8f),
+            stickAt(space, stick.stick, r.centerX(), r.centerY() + 8f),
         )
     }
 
@@ -116,7 +121,11 @@ object ControlLabels {
         )
     }
 
-    private fun arrowKeyAt(labels: BindingLabels, arrow: String, key: Binding.Key?, at: Pair<Float, Float>): LabelAt {
+    /** The analog stick of a control, when it has one. */
+    private fun stickAt(space: LabelSpace, stick: Binding.Stick?, x: Float, y: Float): LabelAt? =
+        stick?.let { LabelAt(space.labels.of(it), x, y) }
+
+    private fun arrowKeyAt(labels: BindingLabels, arrow: String, key: Binding.Digital?, at: Pair<Float, Float>): LabelAt {
         val name = arrow + " " + labels.of(key)
         return LabelAt(name, at.first, at.second, name.takeIf { key != null })
     }
