@@ -1,12 +1,14 @@
 package org.lineageos.pckeymapper
 
 import android.content.Context
+import android.graphics.PointF
 import android.graphics.RectF
 import org.lineageos.pckeymapper.core.AimControl
 import org.lineageos.pckeymapper.core.Binding
 import org.lineageos.pckeymapper.core.Control
 import org.lineageos.pckeymapper.core.JoystickControl
 import org.lineageos.pckeymapper.core.ScrollControl
+import org.lineageos.pckeymapper.core.SwipeControl
 import org.lineageos.pckeymapper.core.TapControl
 
 /**
@@ -15,49 +17,72 @@ import org.lineageos.pckeymapper.core.TapControl
  */
 data class LabelAt(val text: String, val x: Float, val y: Float, val cap: String? = text)
 
-/** Where the text of each kind of control goes inside its bounds. The editor and the play overlay share it. */
+/** Where a control is on the screen: its bounds, and a way to turn a place of the window into a point. */
+class LabelSpace(
+    val bounds: RectF,
+    val labels: BindingLabels,
+    val context: Context,
+    val place: (Float, Float) -> PointF,
+)
+
+/** Where the text of each kind of control goes. The editor and the play overlay share it. */
 object ControlLabels {
-    fun layout(control: Control, bounds: RectF, labels: BindingLabels, context: Context): List<LabelAt> =
-        LAYOUTS.getValue(control.kind)(control, bounds, labels, context)
+    fun layout(control: Control, space: LabelSpace): List<LabelAt> = LAYOUTS.getValue(control.kind)(control, space)
 
     fun keyAt(labels: BindingLabels, binding: Binding?, x: Float, y: Float) =
         LabelAt(labels.of(binding), x, y, binding?.let(labels::of))
 
-    private val LAYOUTS: Map<String, (Control, RectF, BindingLabels, Context) -> List<LabelAt>> = mapOf(
-        TapControl.KIND to { control, r, labels, ctx ->
-            val tap = control as TapControl
-            val repeat = if (tap.repeatMs > 0) " " + ctx.getString(R.string.editor_repeat_tag, tap.repeatMs) else ""
-            val key = keyAt(labels, tap.binding, r.centerX(), r.centerY() + 8f)
-            listOf(key.copy(text = key.text + repeat))
-        },
-        JoystickControl.KIND to { control, r, labels, _ ->
-            val stick = control as JoystickControl
-            val reach = r.width() / 2f * 0.62f
-            listOf(
-                keyAt(labels, stick.up, r.centerX(), r.centerY() - reach),
-                keyAt(labels, stick.left, r.centerX() - reach, r.centerY() + 8f),
-                keyAt(labels, stick.down, r.centerX(), r.centerY() + reach + 16f),
-                keyAt(labels, stick.right, r.centerX() + reach, r.centerY() + 8f),
-            )
-        },
-        AimControl.KIND to { control, r, _, ctx ->
+    private val LAYOUTS: Map<String, (Control, LabelSpace) -> List<LabelAt>> = mapOf(
+        TapControl.KIND to { control, space -> layoutTap(control as TapControl, space) },
+        JoystickControl.KIND to { control, space -> layoutJoystick(control as JoystickControl, space) },
+        AimControl.KIND to { control, space ->
             val aim = control as AimControl
-            val label = ctx.getString(R.string.editor_aim_label, aim.sensitivity, aim.sensitivityY)
-            listOf(LabelAt(label, r.centerX(), r.centerY(), cap = null))
+            val label = space.context.getString(R.string.editor_aim_label, aim.sensitivity, aim.sensitivityY)
+            listOf(LabelAt(label, space.bounds.centerX(), space.bounds.centerY(), cap = null))
         },
-        ScrollControl.KIND to { control, r, labels, ctx -> layoutScroll(control as ScrollControl, r, labels, ctx) },
+        ScrollControl.KIND to { control, space -> layoutScroll(control as ScrollControl, space) },
+        SwipeControl.KIND to { control, space -> layoutSwipe(control as SwipeControl, space) },
     )
 
+    private fun layoutTap(tap: TapControl, space: LabelSpace): List<LabelAt> {
+        val r = space.bounds
+        val repeat = if (tap.repeatMs > 0) " " + space.context.getString(R.string.editor_repeat_tag, tap.repeatMs) else ""
+        val key = keyAt(space.labels, tap.binding, r.centerX(), r.centerY() + 8f)
+        return listOf(key.copy(text = key.text + repeat))
+    }
+
+    private fun layoutJoystick(stick: JoystickControl, space: LabelSpace): List<LabelAt> {
+        val r = space.bounds
+        val labels = space.labels
+        val reach = r.width() / 2f * 0.62f
+        return listOf(
+            keyAt(labels, stick.up, r.centerX(), r.centerY() - reach),
+            keyAt(labels, stick.left, r.centerX() - reach, r.centerY() + 8f),
+            keyAt(labels, stick.down, r.centerX(), r.centerY() + reach + 16f),
+            keyAt(labels, stick.right, r.centerX() + reach, r.centerY() + 8f),
+        )
+    }
+
+    /** The key above the start point, with the time after it in the editor. */
+    private fun layoutSwipe(swipe: SwipeControl, space: LabelSpace): List<LabelAt> {
+        val start = space.place(swipe.x, swipe.y)
+        val key = keyAt(space.labels, swipe.binding, start.x, start.y - SWIPE_LABEL_LIFT)
+        val time = space.context.getString(R.string.editor_swipe_tag, swipe.durationMs)
+        return listOf(key.copy(text = key.text + " " + time))
+    }
+
     /** The first key sits at the top (or left) end, the second at the other; reversed swaps them. */
-    private fun layoutScroll(scroll: ScrollControl, r: RectF, labels: BindingLabels, ctx: Context): List<LabelAt> {
-        val arrows = if (scroll.isHorizontal) "\u2190" to "\u2192" else "\u2191" to "\u2193"
+    private fun layoutScroll(scroll: ScrollControl, space: LabelSpace): List<LabelAt> {
+        val r = space.bounds
+        val labels = space.labels
+        val arrows = if (scroll.isHorizontal) "←" to "→" else "↑" to "↓"
         val (startKey, endKey) = if (scroll.isReversed) scroll.second to scroll.first else scroll.first to scroll.second
         val (startAt, endAt, wheelAt) = if (scroll.isHorizontal) {
             Triple(r.left - 30f to r.centerY() + 8f, r.right + 30f to r.centerY() + 8f, r.centerX() to r.top - 14f)
         } else {
             Triple(r.centerX() to r.top - 8f, r.centerX() to r.bottom + 22f, r.right + 40f to r.centerY() + 8f)
         }
-        val wheel = ctx.getString(R.string.label_wheel)
+        val wheel = space.context.getString(R.string.label_wheel)
         return listOfNotNull(
             arrowKeyAt(labels, arrows.first, startKey, startAt),
             arrowKeyAt(labels, arrows.second, endKey, endAt),
@@ -69,4 +94,6 @@ object ControlLabels {
         val name = arrow + " " + labels.of(key)
         return LabelAt(name, at.first, at.second, name.takeIf { key != null })
     }
+
+    private const val SWIPE_LABEL_LIFT = 26f
 }

@@ -24,6 +24,8 @@ overlays. The mapping rules live in `core/` (plain Kotlin, no Android) and `src/
   - *Scroll*: a short drag of one finger, centered on a point, along one axis. Two keys (up or left, down or
     right) and the mouse wheel start it; a held key keeps scrolling. The length of one scroll (*Step*), the
     axis and its reversal (*Direction*) and whether the wheel takes part (*Wheel*) are set in the editor.
+  - *Swipe*: one key press drags a finger from point A to point B in a set time (100, 200, 400 or 800 ms)
+    and lifts it. Letting go early does not cut it short.
   - Mouse buttons are mapped like keys (a tap control assigned to *Left click* fires while aiming).
   - Several fingers at once with stable pointer ids: moving with the joystick while aiming and firing.
 - **Hint** at the top of the game window: which mode is on and how to open the editor. It fades by itself
@@ -63,6 +65,9 @@ pauses or resumes the mapping of the game in front. The shortcut keys never reac
    keys, *Step -* and *Step +* (or the corner) change how far it scrolls, *Direction* picks vertical or
    horizontal and whether it is reversed, *Wheel* lets the mouse wheel scroll there. With no scroll control
    the wheel keeps doing what it did (a short swipe at the pointer while the mouse is hidden).
+   *Swipe* adds a swipe: the ring with the dot is where the finger starts, the ring with the arrow is where
+   it ends. Drag the body to move both, drag the arrow end to change only B, *Set key* asks for the key and
+   *Time* cycles how long the drag takes.
 4. *Keys over the game* in the settings sets how strongly the keys show on the controls while you play
    (slide to *Off* to hide them). They never take a touch and go away when you pause.
 5. *Save*. The mapping is live. Press the aim key to capture the mouse, press it again to get it back.
@@ -143,7 +148,7 @@ the app sets it back when the aim ends, the game loses the focus or the service 
 ## Files
 
 ```
-core/src/.../core/   Keys (key codes, hotkeys, bindings), Geometry, Control (tap, joystick, aim, scroll), Gestures (timed fingers: glide, scroll),
+core/src/.../core/   Keys (key codes, hotkeys, bindings), Geometry, Control (tap, joystick, aim, scroll), Gestures (timed fingers: glide, scroll, swipe),
                      Engine (touch surface, pointer ids, handlers, KeyMapEngine), Profile,
                      MiniJson, ProfileCodec (profile and settings files)
 src/.../             KeyMapperService (accessibility service), SessionController (what runs now),

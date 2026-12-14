@@ -1,5 +1,7 @@
 package org.lineageos.pckeymapper.core
 
+import kotlin.math.hypot
+
 /**
  * One mapped control. Its place is a fraction of the game window, so it follows the window when it is
  * moved or resized. Each kind knows its own bounds, how to be moved and resized, which keys it takes
@@ -17,6 +19,12 @@ sealed interface Control {
 
     fun createHandler(env: EngineEnv): ControlHandler
     fun findBounds(window: WindowSize): PxRect
+
+    /** The grip the editor draws and drags to resize: the bottom right corner unless the control says otherwise. */
+    fun findHandle(window: WindowSize): PxPoint = findBounds(window).let { PxPoint(it.right, it.bottom) }
+
+    /** Whether a pixel of the window picks this control in the editor. */
+    fun isHit(px: Float, py: Float, window: WindowSize): Boolean = findBounds(window).isContaining(px, py)
     fun moved(dx: Float, dy: Float): Control
     fun resizedTo(px: Float, py: Float, window: WindowSize): Control
     fun findBinding(slot: String): Binding?
@@ -226,5 +234,71 @@ data class ScrollControl(
         private val DIRECTIONS = listOf(false to false, false to true, true to false, true to true)
 
         fun roundStep(value: Float): Float = Math.round(Geometry.clampRange(value, MIN_STEP, MAX_STEP) * 100f) / 100f
+    }
+}
+
+/** A key drags a finger from point A to point B in a set time, once per press. */
+data class SwipeControl(
+    override val id: String,
+    val x: Float,
+    val y: Float,
+    val toX: Float,
+    val toY: Float,
+    val durationMs: Int = DEFAULT_DURATION_MS,
+    val binding: Binding.Key? = null,
+) : Control {
+    override val kind = KIND
+    override val slots = listOf(SLOT_KEY)
+    override val isTimed: Boolean get() = true
+
+    override fun createHandler(env: EngineEnv): ControlHandler = SwipeHandler(this, env)
+
+    override fun findBounds(window: WindowSize): PxRect {
+        val pad = PAD * window.shortSide
+        return PxRect(
+            minOf(x, toX) * window.width - pad, minOf(y, toY) * window.height - pad,
+            maxOf(x, toX) * window.width + pad, maxOf(y, toY) * window.height + pad,
+        )
+    }
+
+    /** B is the grip: dragging it moves the end of the swipe. */
+    override fun findHandle(window: WindowSize) = PxPoint(toX * window.width, toY * window.height)
+
+    /** The line between A and B, as thick as the two ends, picks the control: a long diagonal does not cover its corner. */
+    override fun isHit(px: Float, py: Float, window: WindowSize): Boolean {
+        val ax = x * window.width
+        val ay = y * window.height
+        val dx = toX * window.width - ax
+        val dy = toY * window.height - ay
+        val lengthSquared = dx * dx + dy * dy
+        val along = if (lengthSquared == 0f) 0f else (((px - ax) * dx + (py - ay) * dy) / lengthSquared).coerceIn(0f, 1f)
+        return hypot(px - (ax + along * dx), py - (ay + along * dy)) <= PAD * window.shortSide
+    }
+
+    override fun moved(dx: Float, dy: Float): Control {
+        val shiftX = Geometry.clampRange(dx, -minOf(x, toX), 1f - maxOf(x, toX))
+        val shiftY = Geometry.clampRange(dy, -minOf(y, toY), 1f - maxOf(y, toY))
+        return copy(x = x + shiftX, y = y + shiftY, toX = toX + shiftX, toY = toY + shiftY)
+    }
+
+    override fun resizedTo(px: Float, py: Float, window: WindowSize) =
+        copy(toX = Geometry.clampUnit(px / window.width), toY = Geometry.clampUnit(py / window.height))
+
+    override fun findBinding(slot: String): Binding? = binding
+
+    override fun withBinding(slot: String, binding: Binding?) = copy(binding = binding as? Binding.Key)
+
+    /** Cycles through the steps; a value from an edited file that is not a step starts the cycle over. */
+    fun withNextDuration(): SwipeControl =
+        copy(durationMs = DURATION_STEPS_MS[(DURATION_STEPS_MS.indexOf(durationMs) + 1) % DURATION_STEPS_MS.size])
+
+    companion object {
+        const val KIND = "swipe"
+        const val SLOT_KEY = "swipe"
+        const val DEFAULT_DURATION_MS = 200
+        const val MIN_DURATION_MS = 50
+        const val MAX_DURATION_MS = 2000
+        val DURATION_STEPS_MS = listOf(100, 200, 400, 800)
+        const val PAD = 0.03f
     }
 }

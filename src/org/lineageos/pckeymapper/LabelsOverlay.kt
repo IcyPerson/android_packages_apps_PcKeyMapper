@@ -85,7 +85,7 @@ class LabelsOverlay(private val context: Context, private val labels: BindingLab
                     game.bounds.left + pixels.left, game.bounds.top + pixels.top,
                     game.bounds.left + pixels.right, game.bounds.top + pixels.bottom,
                 )
-                ControlLabels.layout(control, bounds, labels, context).forEach { drawCap(canvas, it) }
+                ControlLabels.layout(control, LabelSpace(bounds, labels, context, game::place)).forEach { drawCap(canvas, it) }
             }
         }
 

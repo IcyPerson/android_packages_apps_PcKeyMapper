@@ -3,11 +3,15 @@ package org.lineageos.pckeymapper
 import android.app.ActivityManager
 import android.app.ActivityTaskManager
 import android.app.WindowConfiguration
+import android.graphics.PointF
 import android.graphics.Rect
 import android.view.Display
 
 /** The app window that has the focus: who it is and where it is on the screen. */
-data class GameWindow(val packageName: String, val taskId: Int, val displayId: Int, val bounds: Rect)
+data class GameWindow(val packageName: String, val taskId: Int, val displayId: Int, val bounds: Rect) {
+    /** A place given as fractions of the window, as a point on the screen. */
+    fun place(fx: Float, fy: Float) = PointF(bounds.left + fx * bounds.width(), bounds.top + fy * bounds.height())
+}
 
 class GameWindowTracker(private val ownPackage: String) {
     /** The focused app window, or null when the focus is on the desktop, the launcher or this app. */

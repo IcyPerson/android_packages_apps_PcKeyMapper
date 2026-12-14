@@ -10,6 +10,8 @@ data class WindowSize(val width: Float, val height: Float) {
     val isEmpty: Boolean get() = width <= 0f || height <= 0f
 }
 
+data class PxPoint(val x: Float, val y: Float)
+
 data class PxRect(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val width: Float get() = right - left
     val height: Float get() = bottom - top

@@ -19,11 +19,13 @@
     <string name="slot_right">Right</string>
     <string name="slot_scroll_first">scrolling up or left</string>
     <string name="slot_scroll_second">scrolling down or right</string>
+    <string name="slot_swipe">the swipe</string>
 
     <string name="editor_add_tap">Tap</string>
     <string name="editor_add_joystick">Joystick</string>
     <string name="editor_add_aim">Aim</string>
     <string name="editor_add_scroll">Scroll</string>
+    <string name="editor_add_swipe">Swipe</string>
     <string name="editor_assign">Set key</string>
     <string name="editor_delete">Delete</string>
     <string name="editor_aim_key">Aim key</string>
@@ -52,6 +54,9 @@
     <string name="editor_wheel_off">Wheel: off</string>
     <string name="editor_scroll_status">Scroll of %1$d%% of the window. Use Step - and Step + or the corner to change it.</string>
     <string name="label_wheel">Wheel</string>
+    <string name="editor_time_ms">Time: %1$d ms</string>
+    <string name="editor_swipe_tag">%1$d ms</string>
+    <string name="editor_swipe_status">Swipe from the ring with the dot to the ring with the arrow. Drag the arrow end to change it. Time sets how long it takes.</string>
 
     <string name="hint_on">Key mapping on. %1$s opens the editor.</string>
     <string name="hint_aim">Aiming. Press %1$s to use the mouse.</string>

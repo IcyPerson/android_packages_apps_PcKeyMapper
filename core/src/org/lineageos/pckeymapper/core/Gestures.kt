@@ -111,3 +111,18 @@ class ScrollHandler(private val control: ScrollControl, private val env: EngineE
         const val GLIDE_MS = 140L
     }
 }
+
+/** One press, one swipe from A to B. Letting go early does not cut it short; pressing again while it runs does nothing. */
+class SwipeHandler(private val control: SwipeControl, private val env: EngineEnv) : ControlHandler {
+    private val glide = Glide(env, env.clock)
+    override val bindings = listOfNotNull(control.binding)
+
+    override fun onBinding(binding: Binding, isDown: Boolean) {
+        if (!isDown || glide.isRunning) return
+        glide.start(control.x, control.y, control.toX, control.toY, control.durationMs.toLong())
+    }
+
+    override fun onTick(now: Long) = glide.onTick(now)
+
+    override fun releaseAll() = glide.cancel()
+}

@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PointF
 import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -19,6 +20,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.hypot
 import org.lineageos.pckeymapper.core.AimControl
 import org.lineageos.pckeymapper.core.Binding
 import org.lineageos.pckeymapper.core.Control
@@ -26,8 +28,10 @@ import org.lineageos.pckeymapper.core.ControlFactory
 import org.lineageos.pckeymapper.core.JoystickControl
 import org.lineageos.pckeymapper.core.MouseButtons
 import org.lineageos.pckeymapper.core.Profile
+import org.lineageos.pckeymapper.core.PxPoint
 import org.lineageos.pckeymapper.core.PxRect
 import org.lineageos.pckeymapper.core.ScrollControl
+import org.lineageos.pckeymapper.core.SwipeControl
 import org.lineageos.pckeymapper.core.TapControl
 import org.lineageos.pckeymapper.core.WindowSize
 
@@ -193,6 +197,18 @@ class EditorOverlay(
         refreshAll()
     }
 
+    private fun cycleTime() {
+        val control = selected ?: return refreshStatus()
+        val cycler = TIME_CYCLERS[control.kind] ?: return refreshStatus()
+        profile = profile.replacedControl(cycler(control))
+        refreshAll()
+    }
+
+    private fun buildTimeText(): String {
+        val swipe = selected as? SwipeControl ?: SwipeControl("", 0f, 0f, 0f, 0f)
+        return context.getString(R.string.editor_time_ms, swipe.durationMs)
+    }
+
     private fun toggleWheel() {
         val control = selected ?: return refreshStatus()
         val toggler = WHEEL_TOGGLERS[control.kind] ?: return refreshStatus()
@@ -247,6 +263,7 @@ class EditorOverlay(
                 ToolAction(R.string.editor_add_joystick, ToolStyle.PLAIN) { addControl(JoystickControl.KIND) },
                 ToolAction(R.string.editor_add_aim, ToolStyle.PLAIN) { addControl(AimControl.KIND) },
                 ToolAction(R.string.editor_add_scroll, ToolStyle.PLAIN) { addControl(ScrollControl.KIND) },
+                ToolAction(R.string.editor_add_swipe, ToolStyle.PLAIN) { addControl(SwipeControl.KIND) },
             ),
             listOf(
                 ToolAction(R.string.editor_assign, ToolStyle.PLAIN, onClick = ::startAssigning),
@@ -260,6 +277,7 @@ class EditorOverlay(
                 ToolAction(R.string.editor_sensitivity_up, ToolStyle.PLAIN) { changeSensitivity(SENSITIVITY_STEP) },
                 ToolAction(axis.label, ToolStyle.PLAIN, KEY_AXIS, ::cycleAxis),
                 ToolAction(R.string.editor_repeat_off, ToolStyle.PLAIN, KEY_REPEAT, ::cycleRepeat),
+                ToolAction(R.string.editor_time_ms, ToolStyle.PLAIN, KEY_TIME, ::cycleTime),
             ),
             listOf(
                 ToolAction(R.string.editor_step_down, ToolStyle.PLAIN) { changeStep(-1f) },
@@ -363,16 +381,20 @@ class EditorOverlay(
             fill.color = Color.argb(if (isSelected) 130 else 80, Color.red(accent), Color.green(accent), Color.blue(accent))
             stroke.color = if (isSelected) accent else OverlayColors.TEXT
             val shape = SHAPES.getValue(control.kind)
-            shape(ShapeDraw(control, canvas, bounds, fill))
-            shape(ShapeDraw(control, canvas, bounds, stroke))
+            shape(ShapeDraw(control, canvas, bounds, fill, gameWindow::place, density))
+            shape(ShapeDraw(control, canvas, bounds, stroke, gameWindow::place, density))
             drawLabels(canvas, control, bounds)
-            if (isSelected) canvas.drawCircle(bounds.right, bounds.bottom, dp(HANDLE_DP).toFloat(), fill.also { it.color = OverlayColors.accent(context) })
+            if (!isSelected) return
+            val handle = toScreen(control.findHandle(size))
+            canvas.drawCircle(handle.x, handle.y, dp(HANDLE_DP).toFloat(), fill.also { it.color = OverlayColors.accent(context) })
         }
 
         private fun drawLabels(canvas: Canvas, control: Control, bounds: RectF) {
-            val lines = ControlLabels.layout(control, bounds, labels, context)
+            val lines = ControlLabels.layout(control, LabelSpace(bounds, labels, context, gameWindow::place))
             lines.forEach { (label, x, y) -> canvas.drawText(label, x, y, text) }
         }
+
+        private fun toScreen(point: PxPoint) = PointF(gameWindow.bounds.left + point.x, gameWindow.bounds.top + point.y)
 
         private fun toScreen(rect: PxRect) = RectF(
             gameWindow.bounds.left + rect.left, gameWindow.bounds.top + rect.top,
@@ -403,15 +425,17 @@ class EditorOverlay(
         private fun pickDrag(x: Float, y: Float): Drag {
             val size = findWindowSize()
             val current = selected
-            val handleHit = current != null && isOnHandle(toScreen(current.findBounds(size)), x, y)
+            val handleHit = current != null && isOnHandle(toScreen(current.findHandle(size)), x, y)
             if (handleHit) return Drag.OnControl(current!!.id, isResizing = true)
-            val hit = profile.controls.lastOrNull { toScreen(it.findBounds(size)).contains(x, y) }
+            val hit = profile.controls.lastOrNull {
+                it.isHit(x - gameWindow.bounds.left, y - gameWindow.bounds.top, size)
+            }
             return hit?.let { Drag.OnControl(it.id, isResizing = false) } ?: Drag.None
         }
 
-        private fun isOnHandle(bounds: RectF, x: Float, y: Float): Boolean {
+        private fun isOnHandle(handle: PointF, x: Float, y: Float): Boolean {
             val reach = dp(HANDLE_DP * 2).toFloat()
-            return Math.abs(x - bounds.right) <= reach && Math.abs(y - bounds.bottom) <= reach
+            return Math.abs(x - handle.x) <= reach && Math.abs(y - handle.y) <= reach
         }
 
         fun onPointerMove(event: MotionEvent) {
@@ -447,8 +471,34 @@ class EditorOverlay(
     private class AimAxis(val label: Int, val isX: Boolean, val isY: Boolean)
 
     /** What a shape needs to draw one control: the control, the canvas, its place on screen and the paint. */
-    private class ShapeDraw(val control: Control, val canvas: Canvas, val bounds: RectF, val paint: Paint) {
+    private class ShapeDraw(
+        val control: Control,
+        val canvas: Canvas,
+        val bounds: RectF,
+        val paint: Paint,
+        val place: (Float, Float) -> PointF,
+        val density: Float,
+    ) {
         val isOutline: Boolean get() = paint.style == Paint.Style.STROKE
+
+        /** Two end points and an arrow between them: A is a ring around a dot, B a ring the arrow points to. */
+        fun drawSwipe(swipe: SwipeControl) {
+            val a = place(swipe.x, swipe.y)
+            val b = place(swipe.toX, swipe.toY)
+            val ring = END_DP * density
+            canvas.drawCircle(a.x, a.y, ring, paint)
+            canvas.drawCircle(b.x, b.y, ring, paint)
+            if (!isOutline) return
+            val length = hypot(b.x - a.x, b.y - a.y)
+            if (length <= 2f * ring) return
+            val ux = (b.x - a.x) / length
+            val uy = (b.y - a.y) / length
+            val tipX = b.x - ux * ring
+            val tipY = b.y - uy * ring
+            canvas.drawLine(a.x + ux * ring, a.y + uy * ring, tipX, tipY, paint)
+            drawHead(tipX, tipY, ux * ring, uy * ring)
+            canvas.drawCircle(a.x, a.y, ring / 3f, paint)
+        }
 
         /** Arrowheads at both ends of the long axis, drawn with the outline only. */
         fun drawArrowHeads(isHorizontal: Boolean) {
@@ -468,7 +518,7 @@ class EditorOverlay(
         }
 
         /** A chevron whose tip is (x, y), pointing along (dx, dy). */
-        private fun drawHead(x: Float, y: Float, dx: Float, dy: Float) {
+        fun drawHead(x: Float, y: Float, dx: Float, dy: Float) {
             val px = -dy * 0.7f
             val py = dx * 0.7f
             canvas.drawLine(x, y, x - dx + px, y - dy + py, paint)
@@ -480,6 +530,7 @@ class EditorOverlay(
 
     private companion object {
         const val HANDLE_DP = 8
+        const val END_DP = 12f
         const val SENSITIVITY_STEP = 0.1f
 
         val AIM_AXES = listOf(
@@ -505,6 +556,7 @@ class EditorOverlay(
             JoystickControl.SLOT_RIGHT to R.string.slot_right,
             ScrollControl.SLOT_FIRST to R.string.slot_scroll_first,
             ScrollControl.SLOT_SECOND to R.string.slot_scroll_second,
+            SwipeControl.SLOT_KEY to R.string.slot_swipe,
         )
 
         // Keys that act in the editor when no key is being assigned.
@@ -517,6 +569,7 @@ class EditorOverlay(
             TapControl.KIND to { d -> d.canvas.drawCircle(d.bounds.centerX(), d.bounds.centerY(), d.bounds.width() / 2f, d.paint) },
             JoystickControl.KIND to { d -> d.canvas.drawCircle(d.bounds.centerX(), d.bounds.centerY(), d.bounds.width() / 2f, d.paint) },
             AimControl.KIND to { d -> d.canvas.drawRoundRect(d.bounds, 24f, 24f, d.paint) },
+            SwipeControl.KIND to { d -> d.drawSwipe(d.control as SwipeControl) },
             ScrollControl.KIND to { d ->
                 val radius = minOf(d.bounds.width(), d.bounds.height()) / 2f
                 d.canvas.drawRoundRect(d.bounds, radius, radius, d.paint)
@@ -537,6 +590,10 @@ class EditorOverlay(
             ScrollControl.KIND to { c -> (c as ScrollControl).withWheelToggled() },
         )
 
+        val TIME_CYCLERS: Map<String, (Control) -> Control> = mapOf(
+            SwipeControl.KIND to { c -> (c as SwipeControl).withNextDuration() },
+        )
+
         val DIRECTION_NAMES: Map<Pair<Boolean, Boolean>, Int> = mapOf(
             (false to false) to R.string.editor_direction_vertical,
             (false to true) to R.string.editor_direction_vertical_reversed,
@@ -549,12 +606,14 @@ class EditorOverlay(
             ScrollControl.KIND to { c, ctx ->
                 ctx.getString(R.string.editor_scroll_status, Math.round((c as ScrollControl).step * 100f))
             },
+            SwipeControl.KIND to { _, ctx -> ctx.getString(R.string.editor_swipe_status) },
         )
 
         const val KEY_AXIS = "axis"
         const val KEY_REPEAT = "repeat"
         const val KEY_DIRECTION = "direction"
         const val KEY_WHEEL = "wheel"
+        const val KEY_TIME = "time"
 
         /** The text of the buttons whose label follows the selection. */
         val BUTTON_TEXTS: Map<String, (EditorOverlay) -> String> = mapOf(
@@ -562,6 +621,7 @@ class EditorOverlay(
             KEY_REPEAT to { e -> e.buildRepeatText() },
             KEY_DIRECTION to { e -> e.buildDirectionText() },
             KEY_WHEEL to { e -> e.buildWheelText() },
+            KEY_TIME to { e -> e.buildTimeText() },
         )
 
         val TOUCH_HANDLERS: Map<Int, (EditorOverlay.EditorCanvas, MotionEvent) -> Unit> = mapOf(
