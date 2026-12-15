@@ -21,7 +21,7 @@ class SchemeToast(private val context: Context) {
     private var view: TextView? = null
 
     fun show(window: GameWindow, text: String) {
-        val current = view ?: buildView().also { view = it; windowManager.addView(it, buildParams(window)) }
+        val current = view ?: buildView().also { windowManager.addView(it, buildParams(window)); view = it }
         current.text = text
         windowManager.updateViewLayout(current, buildParams(window))
         handler.removeCallbacks(hideRunnable)

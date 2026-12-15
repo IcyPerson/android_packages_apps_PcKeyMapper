@@ -1,6 +1,8 @@
 package org.lineageos.pckeymapper
 
 import android.accessibilityservice.AccessibilityService
+import android.hardware.input.InputManager
+import android.view.Display
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -18,6 +20,7 @@ class KeyMapperService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instance = this
+        installCrashGuard()
         session = SessionController(this).also { it.start() }
         pendingEditorPackage?.let { requestEditor(it) }
         pendingEditorPackage = null
@@ -38,20 +41,47 @@ class KeyMapperService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        stopSession()
+        return super.onUnbind(intent)
+    }
+
+    // The system does not always unbind before it destroys the service.
+    override fun onDestroy() {
+        stopSession()
+        super.onDestroy()
+    }
+
+    private fun stopSession() {
         session?.stop()
         session = null
         instance = null
-        return super.onUnbind(intent)
+    }
+
+    /**
+     * The hidden cursor and the raw mouse belong to the display and outlive the app. If the app dies while aiming,
+     * they are set back before it goes, so the mouse never stays hidden until the next start of the service.
+     */
+    private fun installCrashGuard() {
+        if (isCrashGuardInstalled) return
+        isCrashGuardInstalled = true
+        val pointer = PointerControl(getSystemService(InputManager::class.java))
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching { pointer.reset(Display.DEFAULT_DISPLAY) }
+            previous?.uncaughtException(thread, error)
+        }
     }
 
     /**
      * Asks the system to keep the mouse and/or the gamepad sticks from the game (and send them here), or to give
-     * them back. [sources] is a mask of InputDevice.SOURCE_MOUSE and SOURCE_JOYSTICK, 0 for neither.
+     * them back. [sources] is a mask of InputDevice.SOURCE_MOUSE, SOURCE_MOUSE_RELATIVE and SOURCE_JOYSTICK, 0 for
+     * none. False when the service is not connected (nothing was changed).
      */
-    fun setMotionSources(sources: Int) {
-        val info = serviceInfo ?: return
+    fun setMotionSources(sources: Int): Boolean {
+        val info = serviceInfo ?: return false
         info.motionEventSources = sources
         serviceInfo = info
+        return true
     }
 
     fun requestEditor(packageName: String) {
@@ -66,6 +96,9 @@ class KeyMapperService : AccessibilityService() {
         // An editor asked for before the service was running opens when it connects.
         @Volatile
         private var pendingEditorPackage: String? = null
+
+        // Once per process: the service can connect again without the process restarting.
+        private var isCrashGuardInstalled = false
 
         fun requestEditorOnStart(packageName: String) {
             pendingEditorPackage = packageName

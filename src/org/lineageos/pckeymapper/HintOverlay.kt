@@ -28,7 +28,7 @@ class HintOverlay(private val context: Context) {
 
     fun show(window: GameWindow, text: String, isTouchable: Boolean, onDismiss: () -> Unit) {
         this.onDismiss = onDismiss
-        val view = root ?: buildView().also { root = it; windowManager.addView(it, buildParams(window, isTouchable)) }
+        val view = root ?: buildView().also { windowManager.addView(it, buildParams(window, isTouchable)); root = it }
         label?.text = text
         windowManager.updateViewLayout(view, buildParams(window, isTouchable))
         handler.removeCallbacks(hideRunnable)

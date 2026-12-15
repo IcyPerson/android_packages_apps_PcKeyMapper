@@ -44,7 +44,6 @@ class SessionController(private val service: KeyMapperService) {
     private var editor: EditorOverlay? = null
     private var editorPackage: String? = null
     private var pendingEditor: PendingEditor? = null
-    private var isCaptured = false
     private var isTicking = false
     private var consumedSources = 0
     private val swallowedKeys = mutableSetOf<Int>()
@@ -90,7 +89,9 @@ class SessionController(private val service: KeyMapperService) {
 
     private class PendingEditor(val packageName: String, val expiresAt: Long)
 
+    /** A run of the app that died while aiming left the pointer hidden and the mouse taken: both go back first. */
     fun start() {
+        releaseInput()
         scope.launch {
             combine(store.profiles, store.settings) { _, _ -> Unit }.collect { refresh() }
         }
@@ -103,8 +104,16 @@ class SessionController(private val service: KeyMapperService) {
         stopGame()
         labelsOverlay.hide()
         schemeToast.hide()
-        inputHider.show()
+        releaseInput()
         scope.cancel()
+    }
+
+    /** The mouse, the cursor, the mouse speed and the keyboard back to the system and the game, unconditionally. */
+    fun releaseInput() {
+        pointer.reset(DISPLAY_ID)
+        consumedSources = -1
+        applyMotionSources(0)
+        inputHider.show()
     }
 
     /** The settings page asks for the editor of a game it is about to bring to the front. */
@@ -128,6 +137,7 @@ class SessionController(private val service: KeyMapperService) {
         openPendingEditor(window)
         syncEditor(window)
         syncGame(window)
+        syncInput()
         syncHide()
         syncLabels()
         handler.removeCallbacks(pollRunnable)
@@ -168,7 +178,7 @@ class SessionController(private val service: KeyMapperService) {
         val current = game ?: return
         current.engine.releaseAll()
         game = null
-        syncAim()
+        syncInput()
         syncHide()
         hint.hide()
         schemeToast.hide()
@@ -178,7 +188,7 @@ class SessionController(private val service: KeyMapperService) {
         val current = game ?: return
         current.isPaused = !current.isPaused
         current.engine.releaseAll()
-        syncAim()
+        syncInput()
         syncHide()
         syncLabels()
         updateHint()
@@ -194,7 +204,7 @@ class SessionController(private val service: KeyMapperService) {
         val profile = store.findProfile(window.packageName) ?: Profile(window.packageName, findLabel(window.packageName))
         editorPackage = window.packageName
         editor = EditorOverlay(service, window, profile, labels, ::saveFromEditor, ::closeEditor).also { it.show() }
-        syncMouseConsumed()
+        syncInput()
     }
 
     private fun saveFromEditor(profile: Profile) {
@@ -211,7 +221,7 @@ class SessionController(private val service: KeyMapperService) {
         editor?.dismiss()
         editor = null
         editorPackage = null
-        syncMouseConsumed()
+        syncInput()
     }
 
     private fun findLabel(packageName: String): String = runCatching {
@@ -219,16 +229,22 @@ class SessionController(private val service: KeyMapperService) {
         packages.getApplicationLabel(packages.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))).toString()
     }.getOrDefault(packageName)
 
-    /** The mouse is consumed (and the pointer hidden) exactly while the aim is on and the mapping runs. */
-    private fun syncAim() {
+    /**
+     * Brings the tick, the pointer and the mouse in line with what runs now. Every change of state ends here (keys,
+     * pause, editor, game started or stopped, focus gone) and so does the poll, so a missed change mends itself.
+     */
+    private fun syncInput() {
         syncTick()
+        syncCapture()
         syncMouseConsumed()
+    }
+
+    /** The pointer is hidden (and the mouse raw) exactly while the aim is on and the mapping runs. */
+    private fun syncCapture() {
         val current = game
         val wantsCapture = current != null && !current.isPaused && current.engine.isAimActive
-        if (wantsCapture == isCaptured) return
-        isCaptured = wantsCapture
-        if (wantsCapture) pointer.capture(DISPLAY_ID) else pointer.restore(DISPLAY_ID)
-        syncMouseConsumed()
+        if (wantsCapture == pointer.isCaptured) return
+        if (wantsCapture) pointer.capture(DISPLAY_ID) else pointer.restore()
         updateHint()
     }
 
@@ -251,14 +267,21 @@ class SessionController(private val service: KeyMapperService) {
 
     /**
      * The service takes the mouse from the game while aiming, and while the hidden mouse is turned into touches.
-     * It takes the gamepad sticks while the layout reads an axis (and while the editor waits for one).
+     * While aiming it also takes the captured mouse (SOURCE_MOUSE_RELATIVE), so the aim keeps working when the game
+     * asks for pointer capture itself. It takes the gamepad sticks while the layout reads an axis (and while the
+     * editor waits for one).
      */
     private fun syncMouseConsumed() {
-        val mouse = if (isCaptured || isHidingInput() || isFollowingPointer()) InputDevice.SOURCE_MOUSE else 0
-        val sources = mouse or if (isReadingPadAxes()) InputDevice.SOURCE_JOYSTICK else 0
+        val aim = if (pointer.isCaptured) InputDevice.SOURCE_MOUSE or InputDevice.SOURCE_MOUSE_RELATIVE else 0
+        val mouse = if (isHidingInput() || isFollowingPointer()) InputDevice.SOURCE_MOUSE else 0
+        val pad = if (isReadingPadAxes()) InputDevice.SOURCE_JOYSTICK else 0
+        applyMotionSources(aim or mouse or pad)
+    }
+
+    /** Remembered only once the system took it, so a change that did not reach it is sent again on the next sync. */
+    private fun applyMotionSources(sources: Int) {
         if (sources == consumedSources) return
-        consumedSources = sources
-        service.setMotionSources(sources)
+        if (service.setMotionSources(sources)) consumedSources = sources
     }
 
     /** A skill cast held needs the pointer position, so the mouse comes to the service for as long as the key is down. */
@@ -304,14 +327,14 @@ class SessionController(private val service: KeyMapperService) {
         val isHidden = !settings.isHintShown || current.window.packageName in dismissedHints
         if (isHidden) return hint.hide()
         val text = buildHintText(current, settings)
-        hint.show(current.window, text, isTouchable = !isCaptured) { dismissedHints.add(current.window.packageName) }
+        hint.show(current.window, text, isTouchable = !pointer.isCaptured) { dismissedHints.add(current.window.packageName) }
     }
 
     private fun buildHintText(current: ActiveGame, settings: KeymapperSettings): String {
         val editorKeys = labels.ofHotkey(settings.editorHotkey)
         return when {
             current.isPaused -> service.getString(R.string.hint_paused, labels.ofHotkey(settings.pauseHotkey))
-            isCaptured -> service.getString(R.string.hint_aim, labels.ofKey(current.profile.aimToggleKey))
+            pointer.isCaptured -> service.getString(R.string.hint_aim, labels.ofKey(current.profile.aimToggleKey))
             else -> service.getString(R.string.hint_on, editorKeys)
         }
     }
@@ -320,7 +343,7 @@ class SessionController(private val service: KeyMapperService) {
 
     fun onKeyEvent(event: KeyEvent): Boolean {
         val isConsumed = keyRoutes.any { it(event) }
-        syncAim()
+        syncInput()
         return isConsumed
     }
 
@@ -350,13 +373,13 @@ class SessionController(private val service: KeyMapperService) {
         return current.engine.onKey(event.keyCode, isDown)
     }
 
-    // Mouse (only arrives while the service consumes it: aiming, or the hidden mouse)
+    // Mouse (only arrives while the service consumes it: aiming, a skill held, or the hidden mouse)
 
     fun onMotionEvent(event: MotionEvent) {
         try {
             if (event.isFromSource(InputDevice.SOURCE_JOYSTICK)) routePad(event) else routeMouse(event)
         } finally {
-            syncTick()
+            syncInput()
         }
     }
 
@@ -368,11 +391,13 @@ class SessionController(private val service: KeyMapperService) {
         PadAxes.ALL.forEach { current.engine.onPadAxis(it, event.getAxisValue(it)) }
     }
 
+    /** A captured mouse (the game asked for pointer capture) has no place on the screen, only movement: it only aims. */
     private fun routeMouse(event: MotionEvent) {
         val current = game?.takeUnless { it.isPaused } ?: return
-        if (current.engine.wantsPointer) trackPointer(current, event)
+        val isCapturedByGame = event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)
+        if (current.engine.wantsPointer && !isCapturedByGame) trackPointer(current, event)
         if (current.engine.isAimActive) return AIM_ROUTES[event.actionMasked]?.invoke(current.engine, event) ?: Unit
-        if (!current.profile.isInputHidden) return
+        if (isCapturedByGame || !current.profile.isInputHidden) return
         TOUCH_ROUTES[event.actionMasked]?.invoke(this, current, event)
     }
 

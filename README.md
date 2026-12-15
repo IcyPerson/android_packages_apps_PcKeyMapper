@@ -25,7 +25,8 @@ overlays. The mapping rules live in `core/` (plain Kotlin, no Android) and `src/
     near the middle of the region, so a small move after a pause goes on with the same drag; it lifts and goes
     down again in the middle when it reaches the edge (the step that took it there carries on) or when the mouse
     rests with it far from the middle. A new touch goes down a touch slop (12 px) behind the middle and crosses
-    it with its first move, so the game does not eat the first small move.
+    it with its first move, so the game does not eat the first small move. The aim key also works in a layout
+    without an aim, while the aim is on, so the mouse can always be given back.
   - *Scroll*: a short drag of one finger, centered on a point, along one axis. Two keys (up or left, down or
     right) and the mouse wheel start it; a held key keeps scrolling. The length of one scroll (*Step*), the
     axis and its reversal (*Direction*) and whether the wheel takes part (*Wheel*) are set in the editor.
@@ -133,8 +134,8 @@ pointer ids chosen by the engine and kept from down to up), injected asynchronou
 Why not a virtual touchscreen through uinput: it needs a native helper with access to `/dev/uinput`,
 sepolicy, a display association for the new device and a build of C++ code, for the same result. The
 dispatcher treats an injected touch like a real one: the game receives ordinary fingers. Injected events
-use device id 0, so the dispatcher keeps their touch state apart from the real touchscreen's, and both work
-together.
+get the virtual device id (-1, `VIRTUAL_KEYBOARD_ID` in `InputDispatcher::injectInputEvent`), so the dispatcher
+keeps their touch state apart from the real touchscreen's and the mouse's, and they work together.
 
 ### Capturing keys and mouse while the game keeps the focus: an accessibility service
 
@@ -146,11 +147,21 @@ together.
   event to the service and keep it from the rest of the system. The app turns this on only while the aim
   is on, so in normal mouse mode the game gets the mouse untouched. Relative movement comes from
   `AXIS_RELATIVE_X/Y` (set for every mouse event by `CursorInputMapper` and kept by `PointerChoreographer`),
-  so the screen edge does not stop the aim. Button presses are `ACTION_BUTTON_PRESS/RELEASE`.
+  so the screen edge does not stop the aim. Button presses are `ACTION_BUTTON_PRESS/RELEASE`. While aiming the
+  app also asks for `SOURCE_MOUSE_RELATIVE`: a game that requests pointer capture itself gets the mouse as
+  relative events of that source, and the aim then keeps working (those events only aim, they have no place on
+  the screen).
 - **Raw mouse**: while aiming the app calls `InputManager.setMouseScalingEnabled(false, display)`
   (`SET_POINTER_SPEED`), so the pointer acceleration does not bend the aim.
 - **Pointer hidden**: the consumed mouse still moves the cursor drawn by the system, and nothing but
   `InputManagerInternal` could hide it. That needs one small framework change (below).
+- **Giving the mouse back**: the mouse source, the hidden cursor and the raw mouse are worked out again from the
+  state of the session (`SessionController.syncInput`) after every key, every mouse event, pause, the editor, the
+  game starting or stopping (focus gone, another app, the profile changed) and on every refresh (window events
+  and the one second poll), so a change that was missed mends itself. A source change is remembered only once
+  the system took it. The cursor and the mouse speed belong to the display and outlive the app: the service puts
+  them back when it starts (a run that died while aiming), when it stops or is destroyed, and from its uncaught
+  exception handler before the process dies.
 
 Why not pointer capture (`View.requestPointerCapture`): `InputDispatcher::requestPointerCapture` ignores the
 request unless the window asking is the focused one (`InputDispatcher.cpp`, "window does not have focus").
@@ -214,7 +225,8 @@ and `InputManager.setMousePointerVisible(visible, displayId)`, guarded by `SET_P
 `setMouseScalingEnabled`, calling the existing per display `pointerIconVisible` of
 `InputManagerService`. Java and AIDL only. The app calls it by name, so on an image without the commit
 everything works and only the cursor stays on screen while aiming. The hidden state belongs to the display:
-the app sets it back when the aim ends, the game loses the focus or the service stops.
+the app sets it back when the aim ends, the game loses the focus, the service stops or starts again, and before
+the app process dies of an exception.
 
 ## Files
 

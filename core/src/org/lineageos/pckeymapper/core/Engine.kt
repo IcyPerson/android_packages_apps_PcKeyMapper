@@ -586,12 +586,18 @@ class KeyMapEngine(
     private fun isSchemeKey(keyCode: Int) = hasSchemes && keyCode != KeyCodes.NONE && keyCode == profile.schemeKey
 
     fun isConsumingKey(keyCode: Int): Boolean =
-        keyCode == profile.aimToggleKey && hasAim || isSchemeKey(keyCode) || byBinding.containsKey(Binding.Key(keyCode))
+        isAimKey(keyCode) || isSchemeKey(keyCode) || byBinding.containsKey(Binding.Key(keyCode))
+
+    /**
+     * The aim key works while the layout has an aim, and also while the aim is on in a layout without one (the
+     * layout key was pressed while aiming), so the mouse can always be given back. Its release follows its press.
+     */
+    private fun isAimKey(keyCode: Int) = keyCode == profile.aimToggleKey && (hasAim || aimActive || AIM_KEY in held)
 
     /** True when the key belongs to the mapping and must not reach the game. */
     fun onKey(keyCode: Int, isDown: Boolean): Boolean {
         if (isSchemeKey(keyCode)) return onSchemeKey(isDown)
-        if (keyCode == profile.aimToggleKey && hasAim) return onAimKey(isDown)
+        if (isAimKey(keyCode)) return onAimKey(isDown)
         return dispatchBinding(Binding.Key(keyCode), isDown)
     }
 
