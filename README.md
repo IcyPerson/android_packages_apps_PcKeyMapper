@@ -19,14 +19,17 @@ overlays. The mapping rules live in `core/` (plain Kotlin, no Android) and `src/
   - *Tap*: a key or a mouse button taps a point. Press is touch down, release is touch up, so holding works.
   - *Joystick*: four keys (WASD by default, any keys) drag a finger around a center with a radius,
     diagonals included.
-  - *Aim*: the mouse drags a finger inside a region, with a sensitivity. The aim key (default `F1`,
-    per profile) switches between aim mode (mouse captured, pointer hidden) and the normal mouse. Every mouse
-    event moves the finger at once, without rounding to whole pixels. The finger stays down while the mouse rests
-    near the middle of the region, so a small move after a pause goes on with the same drag; it lifts and goes
-    down again in the middle when it reaches the edge (the step that took it there carries on) or when the mouse
-    rests with it far from the middle. A new touch goes down a touch slop (12 px) behind the middle and crosses
-    it with its first move, so the game does not eat the first small move. The aim key also works in a layout
-    without an aim, while the aim is on, so the mouse can always be given back.
+  - *Aim*: the mouse drags a camera finger that goes down in the middle of a region, with a sensitivity. The aim
+    key (default `F1`, per profile) switches between aim mode (mouse captured, pointer hidden) and the normal
+    mouse. Like BlueStacks, the finger goes down once and stays down for as long as the aim is on: every mouse
+    event moves it at once, by the whole step, without rounding, and nothing stops it at the edge of the region,
+    the window or the screen (its place may go negative or past the screen size), so a long turn never stalls
+    and never starts a new touch. It lifts only when the aim is turned off, another camera takes the mouse (free
+    look), the layout or the game changes or the key mapper stops; and, as a safety valve, when it drifts more
+    than 28000 px from the window's corner (several full turns in one direction), it lifts and goes down again in
+    the middle with the same step. The touch goes down a touch slop (12 px) behind the middle and crosses it with
+    its first move, so the game does not eat the first small move. The aim key also works in a layout without an
+    aim, while the aim is on, so the mouse can always be given back.
   - *Scroll*: a short drag of one finger, centered on a point, along one axis. Two keys (up or left, down or
     right) and the mouse wheel start it; a held key keeps scrolling. The length of one scroll (*Step*), the
     axis and its reversal (*Direction*) and whether the wheel takes part (*Wheel*) are set in the editor.
@@ -35,8 +38,8 @@ overlays. The mapping rules live in `core/` (plain Kotlin, no Android) and `src/
   - *Pinch*: two fingers on a horizontal line through a point move apart (zoom in) or together (zoom out),
     from two keys or the wheel (wheel up zooms in), then lift. A held key repeats.
   - *Free look*: a key held turns the mouse into a second camera on its own region. A finger goes down in
-    the middle of the region and the mouse drags it with the sensitivity of this control (X and Y apart).
-    Letting go of the key lifts it. The normal aim lets its finger go meanwhile and picks up again after.
+    the middle of the region and the mouse drags it with the sensitivity of this control (X and Y apart), with
+    no edge, like the aim's finger. Letting go of the key lifts it. The normal aim lets its finger go meanwhile and picks up again after.
     If the mouse was not aiming, holding the key switches the aim on and letting go switches it back off.
   - *Layouts*: a profile holds one or more layouts, each a full set of controls (for example walking, driving,
     inventory). The *layout key* (`schemeKey`, F2 when the second layout is added) switches to the next one:
@@ -137,6 +140,28 @@ dispatcher treats an injected touch like a real one: the game receives ordinary 
 get the virtual device id (-1, `VIRTUAL_KEYBOARD_ID` in `InputDispatcher::injectInputEvent`), so the dispatcher
 keeps their touch state apart from the real touchscreen's and the mouse's, and they work together.
 
+### The aim finger past the screen edge
+
+The held aim finger may move to coordinates outside the window and the display. Read in this tree, nothing on
+the path of an injected touch clamps or drops them:
+
+- `InputManagerGlobal.injectInputEvent` and `InputManagerService.injectInputEventToTarget` check the permission
+  and the mode only; `nativeInjectInputEvent` copies the `MotionEvent` as it is.
+- `InputDispatcher::injectInputEvent` checks the action, the pointer count and the pointer ids
+  (`validateMotionEvent`), never the coordinates. `transformMotionEntryForInjectionLocked` maps them from the
+  logical display to the display space with an affine transform, which keeps a point outside outside. Injected
+  events skip the accessibility input filter (it is on the `notifyMotion` path only), so the app's own mouse
+  capture does not see its touches. The stream checks (`InputVerifier`, on injection and in `InputPublisher`)
+  look at the actions and the pointer ids; the coordinates are not passed on to them.
+- `findTouchedWindowTargets` hit-tests a touch only on its first down (and the down of each new finger). A move
+  goes to the windows that hold its pointer, whatever its place; only a `SLIPPERY` window lets a single finger
+  move to another window, and a point off the display finds none. The window transform is applied when the event
+  is sent, again without clamping.
+- `PointerCoords` are 32-bit floats from end to end. The finger's place is kept as a double and turned into a
+  float only for each event, so rounding never piles up; at 28000 px a float is still exact to about 1/500 px.
+  Past that bound the finger goes down again in the middle (`LookFinger.DRIFT_LIMIT_PX`), which keeps the screen
+  coordinates inside 16 bits even for a window placed a 4K screen's width away from the screen's corner.
+
 ### Capturing keys and mouse while the game keeps the focus: an accessibility service
 
 - **Keys**: `AccessibilityService.onKeyEvent` with `FLAG_REQUEST_FILTER_KEY_EVENTS` sees every key before
@@ -204,12 +229,11 @@ editor's buttons use the dark device theme. The colors are in `OverlayColors`.
 
 ### The engine tick is on demand
 
-Autofire, gestures and the aim idle check run on a 15 ms tick (30 ms for aim alone). The aim itself does not wait
-for the tick: each mouse event moves its finger right away. The tick only lifts an aim finger that rests far from
-the middle of its region (90 ms without a move). The tick starts after an input that made a handler active
-(`ControlHandler.isActive`: autofire key held, gesture running, aim finger resting far from the middle) and stops
-by itself when every handler is idle, so a profile with gesture controls does not wake the device 66 times a
-second while nothing happens.
+Autofire, gestures and a gamepad stick that turns the camera run on a 15 ms tick (30 ms when the layout has no
+autofire or gesture). The aim does not use the tick: each mouse event moves its finger right away, and the finger
+has no idle lift. The tick starts after an input that made a handler active (`ControlHandler.isActive`: autofire
+key held, gesture running, stick deflected) and stops by itself when every handler is idle, so a profile with
+gesture controls does not wake the device 66 times a second while nothing happens.
 
 ### Which game is in front, and where
 

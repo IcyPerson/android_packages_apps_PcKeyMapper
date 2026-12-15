@@ -366,43 +366,40 @@ class SkillHandler(private val control: SkillControl, private val env: EngineEnv
 }
 
 /**
- * A finger the mouse drags inside a region. It goes down in the middle on the first move and every mouse event moves it
- * at once, with no rounding (the place is a fraction kept as a float). It stays down while the mouse rests near the
- * middle, so a small move after a pause goes on with the same drag: a new touch would first have to cross the game's
- * touch slop, and that is what makes small moves feel stuck. It lifts and starts again in the middle when it reaches
- * the edge, carrying the step that took it there, and when the mouse rests with the finger far from the middle.
+ * The camera finger of aim and free look, held the way BlueStacks holds it. It goes down once, on the first move, a touch
+ * slop behind the middle of its region, and stays down until the aim ends: every mouse event moves it at once, by the
+ * whole step, with no rounding and no wall. It may leave the region, the window and the screen (negative or past the
+ * size): Android keeps sending the moves of a touch to the window it went down in, and the game turns by the distance,
+ * so the camera never stalls at an edge and never loses a step to a new touch. Lifting is for the owner (aim off, look
+ * handed over, layout or game changed, service stopped), and for the rare drift past [DRIFT_LIMIT_PX].
  */
 class LookFinger(
     private val env: EngineEnv,
-    private val left: Float,
-    private val top: Float,
-    private val right: Float,
-    private val bottom: Float,
+    left: Float,
+    top: Float,
+    right: Float,
+    bottom: Float,
     private val sensitivityX: Float,
     private val sensitivityY: Float,
 ) {
     private val finger = HeldFinger(env)
     private val centerX = (left + right) / 2f
     private val centerY = (top + bottom) / 2f
-    private var x = 0f
-    private var y = 0f
-    private var lastMoveAt = 0L
+    // Doubles: thousands of small steps add up far from the middle without float rounding piling up.
+    private var x = 0.0
+    private var y = 0.0
 
     val isDown: Boolean get() = finger.isDown
-
-    /** The finger rests far from the middle: the tick lifts it after IDLE_MS, so the next move has room again. */
-    val isWaitingToRecenter: Boolean get() = finger.isDown && isFarFromCenter()
 
     fun move(dx: Float, dy: Float) {
         val window = env.window()
         if (window.isEmpty) return
         val stepX = dx * sensitivityX * env.sensitivity / window.width
         val stepY = dy * sensitivityY * env.sensitivity / window.height
-        lastMoveAt = env.clock()
         if (!finger.isDown) return pressAtCenter(stepX, stepY, window)
         x += stepX
         y += stepY
-        if (!isOutsideRegion()) return finger.moveTo(x, y)
+        if (!isTooFar(window)) return finger.moveTo(x.toFloat(), y.toFloat())
         finger.lift()
         pressAtCenter(stepX, stepY, window)
     }
@@ -413,10 +410,10 @@ class LookFinger(
      */
     private fun pressAtCenter(stepX: Float, stepY: Float, window: WindowSize) {
         val (backX, backY) = findSlopBehind(stepX, stepY, window)
-        if (!finger.press(clampX(centerX - backX), clampY(centerY - backY))) return
-        x = clampX(centerX + stepX)
-        y = clampY(centerY + stepY)
-        finger.moveTo(x, y)
+        if (!finger.press(Geometry.clampUnit(centerX - backX), Geometry.clampUnit(centerY - backY))) return
+        x = (centerX + stepX).toDouble()
+        y = (centerY + stepY).toDouble()
+        finger.moveTo(x.toFloat(), y.toFloat())
     }
 
     /** The touch slop as a step of the same direction as ([stepX], [stepY]), in fractions of the window. */
@@ -427,29 +424,23 @@ class LookFinger(
         return stepX * scale to stepY * scale
     }
 
-    private fun clampX(value: Float) = Geometry.clampRange(value, left, right)
-
-    private fun clampY(value: Float) = Geometry.clampRange(value, top, bottom)
-
-    private fun isOutsideRegion() = x < left || x > right || y < top || y > bottom
-
-    private fun isFarFromCenter() =
-        abs(x - centerX) > (right - left) / 2f * RECENTER_AT || abs(y - centerY) > (bottom - top) / 2f * RECENTER_AT
-
-    fun onTick(now: Long) {
-        if (isWaitingToRecenter && now - lastMoveAt > IDLE_MS) finger.lift()
-    }
+    private fun isTooFar(window: WindowSize) =
+        abs(x * window.width) > DRIFT_LIMIT_PX || abs(y * window.height) > DRIFT_LIMIT_PX
 
     fun lift() = finger.lift()
 
     companion object {
-        const val IDLE_MS = 90L
-
-        /** How far from the middle (as a part of the way to the edge) the finger may rest before the tick lifts it. */
-        const val RECENTER_AT = 0.5f
-
         /** A little more than the usual touch slop (8 dp at 160 dpi, Unity's 10 px drag threshold). */
         const val TOUCH_SLOP_PX = 12f
+
+        /**
+         * How far from the window's corner, in pixels, the held finger may drift before it lifts and goes down again in
+         * the middle. Several full turns in one direction for usual sensitivities, so it is rare. It keeps the screen
+         * coordinates inside 16 bits (±32767) even with the window a 4K screen's width away from the screen's corner,
+         * for games that keep touches in 16-bit integers, and the float a MotionEvent carries is still exact to about
+         * 1/500 px there.
+         */
+        const val DRIFT_LIMIT_PX = 28_000f
     }
 }
 
@@ -461,7 +452,7 @@ class AimHandler(private val control: AimControl, private val env: EngineEnv) : 
     private var isOtherLooking = false
     override val bindings = emptyList<Binding>()
     override val axes: List<Int> get() = pad.axes
-    override val isActive: Boolean get() = look.isWaitingToRecenter || pad.isDeflected
+    override val isActive: Boolean get() = pad.isDeflected
 
     override fun onMouseMove(dx: Float, dy: Float) = look.move(dx, dy)
 
@@ -469,7 +460,6 @@ class AimHandler(private val control: AimControl, private val env: EngineEnv) : 
 
     override fun onTick(now: Long) {
         if (!isOtherLooking) pad.drive(now, look)
-        look.onTick(now)
     }
 
     override fun onAimChanged() = look.lift()
@@ -496,7 +486,7 @@ class FreeLookHandler(private val control: FreeLookControl, private val env: Eng
     override val isLooking: Boolean get() = isHeld
     override val needsMouseForLook: Boolean get() = control.binding is Binding.Key
     override val axes: List<Int> get() = pad.axes
-    override val isActive: Boolean get() = isHeld && (look.isWaitingToRecenter || pad.isDeflected)
+    override val isActive: Boolean get() = isHeld && pad.isDeflected
 
     override fun onBinding(binding: Binding, isDown: Boolean) {
         if (isHeld == isDown) return
@@ -511,7 +501,6 @@ class FreeLookHandler(private val control: FreeLookControl, private val env: Eng
 
     override fun onTick(now: Long) {
         if (isHeld) pad.drive(now, look)
-        look.onTick(now)
     }
 
     /** The mouse was given back while the key was held (the aim key): the look ends. */
