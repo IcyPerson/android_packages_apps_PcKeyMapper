@@ -20,7 +20,12 @@ overlays. The mapping rules live in `core/` (plain Kotlin, no Android) and `src/
   - *Joystick*: four keys (WASD by default, any keys) drag a finger around a center with a radius,
     diagonals included.
   - *Aim*: the mouse drags a finger inside a region, with a sensitivity. The aim key (default `F1`,
-    per profile) switches between aim mode (mouse captured, pointer hidden) and the normal mouse.
+    per profile) switches between aim mode (mouse captured, pointer hidden) and the normal mouse. Every mouse
+    event moves the finger at once, without rounding to whole pixels. The finger stays down while the mouse rests
+    near the middle of the region, so a small move after a pause goes on with the same drag; it lifts and goes
+    down again in the middle when it reaches the edge (the step that took it there carries on) or when the mouse
+    rests with it far from the middle. A new touch goes down a touch slop (12 px) behind the middle and crosses
+    it with its first move, so the game does not eat the first small move.
   - *Scroll*: a short drag of one finger, centered on a point, along one axis. Two keys (up or left, down or
     right) and the mouse wheel start it; a held key keeps scrolling. The length of one scroll (*Step*), the
     axis and its reversal (*Direction*) and whether the wheel takes part (*Wheel*) are set in the editor.
@@ -188,10 +193,12 @@ editor's buttons use the dark device theme. The colors are in `OverlayColors`.
 
 ### The engine tick is on demand
 
-Autofire, gestures and the aim idle check run on a 15 ms tick (30 ms for aim alone). The tick starts after an
-input that made a handler active (`ControlHandler.isActive`: autofire key held, gesture running, aim finger
-down) and stops by itself when every handler is idle, so a profile with gesture controls does not wake the
-device 66 times a second while nothing happens.
+Autofire, gestures and the aim idle check run on a 15 ms tick (30 ms for aim alone). The aim itself does not wait
+for the tick: each mouse event moves its finger right away. The tick only lifts an aim finger that rests far from
+the middle of its region (90 ms without a move). The tick starts after an input that made a handler active
+(`ControlHandler.isActive`: autofire key held, gesture running, aim finger resting far from the middle) and stops
+by itself when every handler is idle, so a profile with gesture controls does not wake the device 66 times a
+second while nothing happens.
 
 ### Which game is in front, and where
 
