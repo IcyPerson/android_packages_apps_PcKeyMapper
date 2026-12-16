@@ -59,7 +59,8 @@ class KeyMapperService : AccessibilityService() {
 
     /**
      * The hidden cursor and the raw mouse belong to the display and outlive the app. If the app dies while aiming,
-     * they are set back before it goes, so the mouse never stays hidden until the next start of the service.
+     * they are set back before it goes, so the mouse never stays hidden until the next start of the service. The
+     * fingers still down (a held fire button, the aim's finger) are cancelled first, so the game does not keep firing.
      */
     private fun installCrashGuard() {
         if (isCrashGuardInstalled) return
@@ -67,6 +68,7 @@ class KeyMapperService : AccessibilityService() {
         val pointer = PointerControl(getSystemService(InputManager::class.java))
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching { instance?.session?.cancelTouches() }
             runCatching { pointer.reset(Display.DEFAULT_DISPLAY) }
             previous?.uncaughtException(thread, error)
         }

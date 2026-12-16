@@ -124,6 +124,9 @@ class SessionController(private val service: KeyMapperService) {
         inputHider.show()
     }
 
+    /** The process is about to die: the fingers still down are cancelled, so none stays pressed in the game. */
+    fun cancelTouches() = injector.cancelOpen()
+
     /** The settings page asks for the editor of a game it is about to bring to the front. */
     fun requestEditor(packageName: String) {
         pendingEditor = PendingEditor(packageName, SystemClock.uptimeMillis() + PENDING_MS)

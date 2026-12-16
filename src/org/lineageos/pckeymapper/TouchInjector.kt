@@ -6,6 +6,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import org.lineageos.pckeymapper.core.TouchAction
 import org.lineageos.pckeymapper.core.TouchFrame
+import org.lineageos.pckeymapper.core.TouchPoint
 
 /**
  * Turns the touch frames of the engine into real multi-pointer MotionEvents (touchscreen source) and
@@ -14,11 +15,39 @@ import org.lineageos.pckeymapper.core.TouchFrame
 class TouchInjector(private val inputManager: InputManager) {
     private var downTime = 0L
 
+    /** The fingers still down after the last frame, and the window they went down in. Read by the crash guard. */
+    @Volatile
+    private var open: OpenStream? = null
+
+    private class OpenStream(val pointers: List<TouchPoint>, val window: GameWindow)
+
     /** [window] is the game window now; the frame's points are fractions of it. */
     fun inject(frame: TouchFrame, window: GameWindow) {
         val now = SystemClock.uptimeMillis()
         if (frame.action == TouchAction.DOWN && frame.pointers.size == 1) downTime = now
         val event = buildEvent(frame, window, now)
+        inputManager.injectInputEvent(event, InputManager.INJECT_INPUT_EVENT_MODE_ASYNC)
+        event.recycle()
+        open = findOpen(frame, window)
+    }
+
+    private fun findOpen(frame: TouchFrame, window: GameWindow): OpenStream? {
+        val down = frame.pointers.filterNot { frame.action == TouchAction.UP && it.id == frame.pointerId }
+        return down.takeIf { it.isNotEmpty() }?.let { OpenStream(it, window) }
+    }
+
+    /**
+     * The process is dying with fingers down (a held fire button and the aim's finger): the stream is cancelled. Without
+     * it the game keeps the fingers pressed, and the dispatcher, which checks one stream of injected events per display
+     * for every app that injects (`InputVerifier`), refuses each new touch down after the restart as "pointers already
+     * down".
+     */
+    fun cancelOpen() {
+        val stream = open ?: return
+        open = null
+        val frame = TouchFrame(TouchAction.MOVE, stream.pointers.first().id, stream.pointers)
+        val event = buildEvent(frame, stream.window, SystemClock.uptimeMillis())
+        event.action = MotionEvent.ACTION_CANCEL
         inputManager.injectInputEvent(event, InputManager.INJECT_INPUT_EVENT_MODE_ASYNC)
         event.recycle()
     }

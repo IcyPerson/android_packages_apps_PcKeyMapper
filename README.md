@@ -205,6 +205,19 @@ the path of an injected touch clamps or drops them:
   the system took it. The cursor and the mouse speed belong to the display and outlive the app: the service puts
   them back when it starts (a run that died while aiming), when it stops or is destroyed, and from its uncaught
   exception handler before the process dies.
+- **Fingers on the way out**: stopping, pausing, leaving the game and switching layouts lift every finger with
+  ordinary ups. The uncaught exception handler first cancels the fingers still down (`TouchInjector.cancelOpen`,
+  one `ACTION_CANCEL` with the pointers of the last frame), so a held fire button does not keep firing. It also
+  keeps later touches working: the dispatcher checks one stream of injected events per display for all injecting
+  apps (`InputVerifier` in `InputDispatcher::shouldRejectInjectedMotionLocked`) and refuses a new down while an
+  old stream still has pointers down. A process killed outright (no handler runs) can still leave a stream open.
+- **Firing while aiming**: a mouse button (any of them), a key or a gamepad trigger on a tap puts its own finger on
+  the button and keeps it there while held; the mouse keeps moving the aim's finger meanwhile. Both are pointers
+  of one stream (`ACTION_POINTER_DOWN/UP` with stable ids), and a re-centre of the aim's finger lifts only that
+  finger. The mouse's side buttons (back and forward) also reach the system as `KEYCODE_BACK` and
+  `KEYCODE_FORWARD` key events of the mouse source (`synthesizeButtonKeys` in `CursorInputMapper`), which the key
+  filter of the service does not see (it takes keyboard sources only), so the game gets Back too: map the left,
+  right or middle button for fire and scope.
 
 Why not pointer capture (`View.requestPointerCapture`): `InputDispatcher::requestPointerCapture` ignores the
 request unless the window asking is the focused one (`InputDispatcher.cpp`, "window does not have focus").
