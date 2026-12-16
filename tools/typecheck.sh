@@ -41,7 +41,12 @@ PY
 
 CP=$(ls "$WORK"/libs/*.jar | tr '\n' ':')
 CP=$CP$COROUTINES:$FRAMEWORK
-JAVA_OPTS="-Xmx1536m" nice -n 19 "$TOP/external/kotlinc/bin/kotlinc" -no-reflect -jvm-target 21 \
+KOTLINC=$TOP/external/kotlinc/bin/kotlinc
+# core/ first, on its own, as Soong builds it (PcKeyMapperCore): the app then sees it as another module, so a
+# smart cast on a core property that only works inside one module fails here too.
+JAVA_OPTS="-Xmx1536m" nice -n 19 "$KOTLINC" -no-reflect -jvm-target 21 -module-name PcKeyMapperCore \
+  -d "$WORK/core" "$HERE/core/src"
+JAVA_OPTS="-Xmx1536m" nice -n 19 "$KOTLINC" -no-reflect -jvm-target 21 -module-name PcKeyMapper \
   -Xplugin="$TOP/external/kotlinc/lib/compose-compiler-plugin.jar" \
-  -cp "$CP" -d "$WORK/out" "$HERE/core/src" "$HERE/src" "$WORK/gen"
+  -cp "$CP:$WORK/core" -d "$WORK/out" "$HERE/src" "$WORK/gen"
 echo "typecheck: ok"

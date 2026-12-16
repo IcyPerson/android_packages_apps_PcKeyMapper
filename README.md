@@ -269,7 +269,9 @@ tools/typecheck.sh   compiles core and src on the host, no Android build
 
 `tools/typecheck.sh` compiles `core/` and `src/` with the tree's Kotlin compiler and Compose plugin against
 the androidx jars and the framework jar of an earlier build (`out/soong/.intermediates`, or the directory in
-`$KEYMAPPER_JARS` holding `framework.jar` and `kotlinx_coroutines.jar`). It builds no APK.
+`$KEYMAPPER_JARS` holding `framework.jar` and `kotlinx_coroutines.jar`). `core/` is compiled first as its own
+module, the way Soong builds it, so a smart cast that only works inside one module fails here as it would in
+the build. It builds no APK.
 
 ## Limits
 
