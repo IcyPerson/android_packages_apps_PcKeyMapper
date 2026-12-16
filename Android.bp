@@ -3,7 +3,14 @@
 // The mapping rules (geometry of the controls, key to touch, profile files) live in core/ and are plain
 // Kotlin; src/ reads the device (accessibility service, input injection, overlays) and draws.
 package {
-    default_applicable_licenses: ["Android-Apache-2.0"],
+    default_applicable_licenses: ["PcKeyMapper_license"],
+}
+
+license {
+    name: "PcKeyMapper_license",
+    visibility: [":__subpackages__"],
+    license_kinds: ["SPDX-license-identifier-GPL-3.0"],
+    license_text: ["LICENSE"],
 }
 
 java_library {
