@@ -73,6 +73,13 @@ overlays. The mapping rules live in `core/` (plain Kotlin, no Android) and `src/
   menus still work. It ends on pause, in the editor and when the game leaves the front. The app writes the
   secure setting `pc_keymapper_hide_uid` (the game's uid); `PcTabletModeController` and the input dispatcher
   read it. Without the matching system change the switch does nothing.
+- **Mouse clicks as touch** (switch on the game card, off by default, `mouseTouch` in the profile file): for
+  games that ignore the mouse and only take touches. While the mapping runs, outside aim, the left button
+  becomes one finger at the pointer (click = tap, drag = swipe), next to the fingers of the mapped keys. The
+  game does not get the left click as a mouse click too. The right and middle buttons, the wheel and the
+  pointer moving stay a mouse; a scroll control with *Wheel* still takes the wheel. The cursor stays on the
+  screen, and the aim takes the mouse as always. It ends on pause, in the editor, when the game leaves the
+  front, when the switch goes off and when the service stops; a finger still down goes up then.
 - **Settings** (the app): the list of games with a profile, on/off, sensitivity, the shortcuts, export and
   import of a profile as a `.keymap.json` file. On a wide window the mapping switch and the shortcuts sit in
   a column on the left and the games are cards in a grid on the right, with each game's icon.
@@ -95,7 +102,8 @@ pauses or resumes the mapping of the game in front. The shortcut keys never reac
    *Scroll* adds a scroll control: drag it to the place to scroll (a list, a map), *Set key* asks for the two
    keys, *Step -* and *Step +* (or the corner) change how far it scrolls, *Direction* picks vertical or
    horizontal and whether it is reversed, *Wheel* lets the mouse wheel scroll there. With no scroll control
-   the wheel keeps doing what it did (a short swipe at the pointer while the mouse is hidden).
+   the wheel keeps doing what it did (a short swipe at the pointer while the mouse is hidden, a mouse wheel
+   with *Mouse clicks as touch*).
    *Swipe* adds a swipe: the ring with the dot is where the finger starts, the ring with the arrow is where
    it ends. Drag the body to move both, drag the arrow end to change only B, *Set key* asks for the key and
    *Time* cycles how long the drag takes.
@@ -170,12 +178,22 @@ the path of an injected touch clamps or drops them:
 - **Mouse**: `AccessibilityServiceInfo.setMotionEventSources(SOURCE_MOUSE)` makes
   `AccessibilityInputFilter` (the `FLAG_FEATURE_INTERCEPT_GENERIC_MOTION_EVENTS` stage) hand every mouse
   event to the service and keep it from the rest of the system. The app turns this on only while the aim
-  is on, so in normal mouse mode the game gets the mouse untouched. Relative movement comes from
+  is on, a skill is held, the mouse is hidden or *Mouse clicks as touch* is on, so in normal mouse mode the
+  game gets the mouse untouched. Relative movement comes from
   `AXIS_RELATIVE_X/Y` (set for every mouse event by `CursorInputMapper` and kept by `PointerChoreographer`),
   so the screen edge does not stop the aim. Button presses are `ACTION_BUTTON_PRESS/RELEASE`. While aiming the
   app also asks for `SOURCE_MOUSE_RELATIVE`: a game that requests pointer capture itself gets the mouse as
   relative events of that source, and the aim then keeps working (those events only aim, they have no place on
   the screen).
+- **Mouse clicks as touch** (`MouseTouchRouter`): the system hands over the whole mouse source, never one
+  button. A press that starts on the left button becomes the mouse finger of the engine (`MOUSE_TOUCH_ID`, past
+  the ids of the mapped fingers); any other press, the hover and the wheel go back to the game with
+  `InputManager.injectInputEvent`, unchanged. Injected events skip the accessibility filter, so they are not
+  taken again. The dispatcher files every injected event under one device (`VIRTUAL_KEYBOARD_ID`), the
+  mapped fingers included, and a mouse press there would end the fingers' gesture: so nothing is handed on
+  while a finger is down (the hover and the wheel are dropped meanwhile, and a press that starts then is
+  dropped up to its release). When the mode ends, or the aim starts, the mouse finger goes up and a press
+  handed on is cancelled.
 - **Raw mouse**: while aiming the app calls `InputManager.setMouseScalingEnabled(false, display)`
   (`SET_POINTER_SPEED`), so the pointer acceleration does not bend the aim.
 - **Pointer hidden**: the consumed mouse still moves the cursor drawn by the system, and nothing but
@@ -259,7 +277,7 @@ core/src/.../core/   Keys (key codes, hotkeys, bindings), Geometry, Control (tap
                      Engine (touch surface, pointer ids, handlers, KeyMapEngine), Profile (with layouts),
                      MiniJson, ProfileCodec (profile and settings files)
 src/.../             KeyMapperService (accessibility service), SessionController (what runs now),
-                     TouchInjector, PointerControl, InputHider, GameWindowTracker, KeyMapperStore, ServiceEnabler,
+                     TouchInjector, MouseTouchRouter, PointerControl, InputHider, GameWindowTracker, KeyMapperStore, ServiceEnabler,
                      EditorOverlay, HintOverlay, SchemeToast, LabelsOverlay, ControlLabels, BindingLabels, MainActivity, ui/ (Compose settings)
 etc/                 privapp permissions
 tools/typecheck.sh   compiles core and src on the host, no Android build
@@ -276,9 +294,11 @@ the build. It builds no APK.
 ## Limits
 
 - Needs the accessibility service on. Some games or anti-cheat checks look at it.
-- One display (the default one). The wheel only reaches the mapping while the mouse is aiming or hidden from the game; a scroll control then takes it, and without one it is a short swipe at the pointer (mouse hidden only).
+- One display (the default one). The wheel only reaches the mapping while the mouse is aiming, hidden from the game or turned into touches; a scroll control then takes it, and without one it is a short swipe at the pointer (mouse hidden only).
 - Injected touches go to whatever is under the finger: a window of another app over the game would get them.
 - With the keyboard and mouse hidden, the mouse turns into one finger outside aim: left button = touch (click = tap, drag = swipe), wheel = a short swipe at the pointer. The other buttons do nothing outside aim.
+- With *Mouse clicks as touch*, while a mapped key holds a finger down, the game gets no right or middle click,
+  wheel or hover; a right drag that started before a mapped key goes down may be cut short.
 - The pointer is hidden only with the frameworks/base commit; without it the cursor stays visible.
 - While aiming, a real touchscreen still reaches the game; the keyboard mapped keys do not.
 - Written without access to a device build: see CLAUDE.md for what has not been run.

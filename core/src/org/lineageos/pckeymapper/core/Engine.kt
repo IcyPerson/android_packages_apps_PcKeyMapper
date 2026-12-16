@@ -21,6 +21,8 @@ class TouchSurface(private val onFrame: (TouchFrame) -> Unit) {
 
     fun isDown(id: Int): Boolean = points.containsKey(id)
 
+    val isEmpty: Boolean get() = points.isEmpty()
+
     fun down(id: Int, x: Float, y: Float) {
         if (isDown(id)) return
         points[id] = TouchPoint(id, x, y)
@@ -699,6 +701,9 @@ class KeyMapEngine(
     fun mouseTouchUp() = surface.up(MOUSE_TOUCH_ID)
 
     val isMouseTouching: Boolean get() = surface.isDown(MOUSE_TOUCH_ID)
+
+    /** True while any finger is down: a mapped control's or the mouse's. */
+    val hasFingersDown: Boolean get() = !surface.isEmpty
 
     fun onTick(now: Long) = handlers.forEach { it.onTick(now) }
 

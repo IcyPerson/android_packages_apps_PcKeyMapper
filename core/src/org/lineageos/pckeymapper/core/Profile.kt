@@ -15,6 +15,8 @@ data class Profile(
     val aimToggleKey: Int = KeyCodes.F1,
     /** The game is told there is no physical keyboard or mouse while the mapping runs. */
     val isInputHidden: Boolean = false,
+    /** Outside aim, the left mouse button is a finger at the pointer, for games that ignore the mouse. */
+    val isMouseTouch: Boolean = false,
     val schemes: List<Scheme> = listOf(Scheme()),
     /** Index of the layout in use. Not saved: a game always starts on its first layout. */
     val activeScheme: Int = 0,

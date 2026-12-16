@@ -69,6 +69,14 @@ class SessionController(private val service: KeyMapperService) {
         val engine = KeyMapEngine(profile, SystemClock::uptimeMillis, { frame -> injector.inject(frame, window) }) { index ->
             onSchemeChanged(this, index)
         }
+        val mouse = MouseTouchRouter(engine, buildMouseRest()) { event -> fractionOf(this, event) }
+
+        /** The hidden mouse or "Mouse clicks as touch": outside aim the left button is a finger at the pointer. */
+        val isMouseTouch: Boolean get() = profile.isInputHidden || profile.isMouseTouch
+
+        /** Hidden, the game sees no mouse; otherwise everything but the left button goes on to it. */
+        private fun buildMouseRest(): MouseRest =
+            if (profile.isInputHidden) HiddenMouse(engine, handler) { event -> fractionOf(this, event) } else ForwardedMouse(engine, injector)
 
         init {
             engine.setWindow(findSize(window))
@@ -176,6 +184,7 @@ class SessionController(private val service: KeyMapperService) {
 
     private fun stopGame() {
         val current = game ?: return
+        current.mouse.release()
         current.engine.releaseAll()
         game = null
         syncInput()
@@ -187,6 +196,7 @@ class SessionController(private val service: KeyMapperService) {
     private fun togglePause() {
         val current = game ?: return
         current.isPaused = !current.isPaused
+        current.mouse.release()
         current.engine.releaseAll()
         syncInput()
         syncHide()
@@ -239,13 +249,21 @@ class SessionController(private val service: KeyMapperService) {
         syncMouseConsumed()
     }
 
-    /** The pointer is hidden (and the mouse raw) exactly while the aim is on and the mapping runs. */
+    /**
+     * The pointer is hidden (and the mouse raw) exactly while the aim is on and the mapping runs. The aim takes the
+     * mouse first: a click turned into a finger, or a press handed on to the game, lets go when it starts.
+     */
     private fun syncCapture() {
         val current = game
         val wantsCapture = current != null && !current.isPaused && current.engine.isAimActive
         if (wantsCapture == pointer.isCaptured) return
-        if (wantsCapture) pointer.capture(DISPLAY_ID) else pointer.restore()
+        if (wantsCapture) startCapture(current) else pointer.restore()
         updateHint()
+    }
+
+    private fun startCapture(current: ActiveGame?) {
+        current?.mouse?.release()
+        pointer.capture(DISPLAY_ID)
     }
 
     /** On demand: only while a handler is active (a held autofire key, a gesture running, a finger of the aim down). */
@@ -266,14 +284,14 @@ class SessionController(private val service: KeyMapperService) {
     private fun findTickMs() = if (game?.engine?.needsFastTick == true) AUTOFIRE_TICK_MS else TICK_MS
 
     /**
-     * The service takes the mouse from the game while aiming, and while the hidden mouse is turned into touches.
+     * The service takes the mouse from the game while aiming, and while its left button is turned into touches.
      * While aiming it also takes the captured mouse (SOURCE_MOUSE_RELATIVE), so the aim keeps working when the game
      * asks for pointer capture itself. It takes the gamepad sticks while the layout reads an axis (and while the
      * editor waits for one).
      */
     private fun syncMouseConsumed() {
         val aim = if (pointer.isCaptured) InputDevice.SOURCE_MOUSE or InputDevice.SOURCE_MOUSE_RELATIVE else 0
-        val mouse = if (isHidingInput() || isFollowingPointer()) InputDevice.SOURCE_MOUSE else 0
+        val mouse = if (isTouchingWithMouse() || isFollowingPointer()) InputDevice.SOURCE_MOUSE else 0
         val pad = if (isReadingPadAxes()) InputDevice.SOURCE_JOYSTICK else 0
         applyMotionSources(aim or mouse or pad)
     }
@@ -294,6 +312,11 @@ class SessionController(private val service: KeyMapperService) {
         if (editor != null) return true
         val current = game ?: return false
         return !current.isPaused && current.engine.usesPadAxes
+    }
+
+    private fun isTouchingWithMouse(): Boolean {
+        val current = game ?: return false
+        return !current.isPaused && current.isMouseTouch
     }
 
     private fun isHidingInput(): Boolean {
@@ -373,7 +396,7 @@ class SessionController(private val service: KeyMapperService) {
         return current.engine.onKey(event.keyCode, isDown)
     }
 
-    // Mouse (only arrives while the service consumes it: aiming, a skill held, or the hidden mouse)
+    // Mouse (only arrives while the service consumes it: aiming, a skill held, the hidden mouse, or clicks as touch)
 
     fun onMotionEvent(event: MotionEvent) {
         try {
@@ -397,8 +420,8 @@ class SessionController(private val service: KeyMapperService) {
         val isCapturedByGame = event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)
         if (current.engine.wantsPointer && !isCapturedByGame) trackPointer(current, event)
         if (current.engine.isAimActive) return AIM_ROUTES[event.actionMasked]?.invoke(current.engine, event) ?: Unit
-        if (isCapturedByGame || !current.profile.isInputHidden) return
-        TOUCH_ROUTES[event.actionMasked]?.invoke(this, current, event)
+        if (isCapturedByGame || !current.isMouseTouch) return
+        current.mouse.route(event)
     }
 
     /** A skill held follows the pointer: its place in the window goes to the engine on every move. */
@@ -413,49 +436,14 @@ class SessionController(private val service: KeyMapperService) {
         return ((event.x - bounds.left) / bounds.width()) to ((event.y - bounds.top) / bounds.height())
     }
 
-    private fun pressMouse(game: ActiveGame, event: MotionEvent) {
-        if (event.buttonState and MotionEvent.BUTTON_PRIMARY == 0) return
-        val (x, y) = fractionOf(game, event)
-        game.engine.mouseTouchDown(x, y)
-    }
-
-    private fun moveMouse(game: ActiveGame, event: MotionEvent) {
-        val (x, y) = fractionOf(game, event)
-        game.engine.mouseTouchMove(x, y)
-    }
-
-    private fun releaseMouse(game: ActiveGame, event: MotionEvent) {
-        if (event.buttonState and MotionEvent.BUTTON_PRIMARY != 0) return
-        game.engine.mouseTouchUp()
-    }
-
-    /**
-     * A scroll control takes the wheel when the profile has one. Otherwise the wheel is a short swipe at the
-     * pointer: up on the wheel drags the finger down, like a touch scroll.
-     */
-    private fun scrollMouse(game: ActiveGame, event: MotionEvent) {
-        if (game.engine.hasWheel) return game.engine.onWheel(wheelOf(event), event.getAxisValue(MotionEvent.AXIS_HSCROLL))
-        val axis = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-        if (axis == 0f || game.engine.isMouseTouching) return
-        val (x, y) = fractionOf(game, event)
-        val target = (y + Math.signum(axis) * SCROLL_STEP).coerceIn(0f, 1f)
-        game.engine.mouseTouchDown(x, y)
-        game.engine.mouseTouchMove(x, target)
-        handler.postDelayed({ game.engine.mouseTouchUp() }, SCROLL_MS)
-    }
-
     private companion object {
         const val DISPLAY_ID = 0
         const val POLL_MS = 1000L
         const val TICK_MS = 30L
         const val AUTOFIRE_TICK_MS = 15L
         val POINTER_ACTIONS = setOf(MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE)
-        const val SCROLL_STEP = 0.08f
-        const val SCROLL_MS = 40L
         const val EVENT_DEBOUNCE_MS = 120L
         const val PENDING_MS = 20_000L
-
-        fun wheelOf(event: MotionEvent) = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
 
         fun findSize(window: GameWindow) =
             WindowSize(window.bounds.width().toFloat(), window.bounds.height().toFloat())
@@ -471,16 +459,6 @@ class SessionController(private val service: KeyMapperService) {
             MotionEvent.ACTION_BUTTON_PRESS to { engine, e -> engine.onMouseButton(e.actionButton, true) },
             MotionEvent.ACTION_BUTTON_RELEASE to { engine, e -> engine.onMouseButton(e.actionButton, false) },
             MotionEvent.ACTION_SCROLL to { engine, e -> engine.onWheel(wheelOf(e), e.getAxisValue(MotionEvent.AXIS_HSCROLL)) },
-        )
-
-        private val TOUCH_ROUTES: Map<Int, (SessionController, ActiveGame, MotionEvent) -> Unit> = mapOf(
-            MotionEvent.ACTION_DOWN to { c, g, e -> c.pressMouse(g, e) },
-            MotionEvent.ACTION_BUTTON_PRESS to { c, g, e -> c.pressMouse(g, e) },
-            MotionEvent.ACTION_MOVE to { c, g, e -> c.moveMouse(g, e) },
-            MotionEvent.ACTION_UP to { _, g, _ -> g.engine.mouseTouchUp() },
-            MotionEvent.ACTION_CANCEL to { _, g, _ -> g.engine.mouseTouchUp() },
-            MotionEvent.ACTION_BUTTON_RELEASE to { c, g, e -> c.releaseMouse(g, e) },
-            MotionEvent.ACTION_SCROLL to { c, g, e -> c.scrollMouse(g, e) },
         )
     }
 }

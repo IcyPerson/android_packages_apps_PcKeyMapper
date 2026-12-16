@@ -23,6 +23,14 @@ class TouchInjector(private val inputManager: InputManager) {
         event.recycle()
     }
 
+    /**
+     * A mouse event the service took, handed on to the game as it was. The dispatcher files it under the virtual
+     * device of every injected event, the fingers above included.
+     */
+    fun forward(event: MotionEvent) {
+        inputManager.injectInputEvent(event, InputManager.INJECT_INPUT_EVENT_MODE_ASYNC)
+    }
+
     private fun buildEvent(frame: TouchFrame, window: GameWindow, now: Long): MotionEvent {
         val count = frame.pointers.size
         val properties = Array(count) { MotionEvent.PointerProperties() }

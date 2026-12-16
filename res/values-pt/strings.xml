@@ -114,6 +114,7 @@
     <string name="export_profile">Exportar</string>
     <string name="edit_layout">Editar layout</string>
     <string name="hide_input">Esconder teclado e mouse deste jogo</string>
+    <string name="mouse_touch">Cliques do mouse como toque</string>
     <string name="sensitivity_value">Sensibilidade %1$s</string>
     <string name="delete">Excluir</string>
     <string name="delete_title">Excluir o perfil de %1$s?</string>
