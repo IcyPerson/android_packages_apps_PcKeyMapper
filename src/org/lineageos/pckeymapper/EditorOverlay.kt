@@ -326,6 +326,18 @@ class EditorOverlay(
         refreshAll()
     }
 
+    /** A drag shot: while the tap is held during the aim, the mouse drags its finger. */
+    private fun toggleDragAim() {
+        val tap = selected as? TapControl ?: return refreshStatus()
+        profile = profile.replacedControl(tap.copy(dragAim = !tap.isDraggingAim))
+        refreshAll()
+    }
+
+    private fun buildDragAimText(): String {
+        val isOn = (selected as? TapControl)?.isDraggingAim ?: true
+        return context.getString(if (isOn) R.string.editor_drag_aim_on else R.string.editor_drag_aim_off)
+    }
+
     private fun changeStep(sign: Float) {
         val control = selected ?: return refreshStatus()
         val stepper = STEPPERS[control.kind] ?: return refreshStatus()
@@ -427,6 +439,7 @@ class EditorOverlay(
                 ToolAction(R.string.editor_sensitivity_up, ToolStyle.PLAIN) { changeSensitivity(SENSITIVITY_STEP) },
                 ToolAction(axis.label, ToolStyle.PLAIN, KEY_AXIS, ::cycleAxis),
                 ToolAction(R.string.editor_repeat_off, ToolStyle.PLAIN, KEY_REPEAT, ::cycleRepeat),
+                ToolAction(R.string.editor_drag_aim_on, ToolStyle.PLAIN, KEY_DRAG_AIM, ::toggleDragAim),
                 ToolAction(R.string.editor_time_ms, ToolStyle.PLAIN, KEY_TIME, ::cycleTime),
             ),
             listOf(
@@ -830,6 +843,7 @@ class EditorOverlay(
 
         const val KEY_AXIS = "axis"
         const val KEY_REPEAT = "repeat"
+        const val KEY_DRAG_AIM = "dragAim"
         const val KEY_DIRECTION = "direction"
         const val KEY_WHEEL = "wheel"
         const val KEY_TIME = "time"
@@ -851,6 +865,7 @@ class EditorOverlay(
         val BUTTON_TEXTS: Map<String, (EditorOverlay) -> String> = mapOf(
             KEY_AXIS to { e -> e.context.getString(e.axis.label) },
             KEY_REPEAT to { e -> e.buildRepeatText() },
+            KEY_DRAG_AIM to { e -> e.buildDragAimText() },
             KEY_DIRECTION to { e -> e.buildDirectionText() },
             KEY_WHEEL to { e -> e.buildWheelText() },
             KEY_TIME to { e -> e.buildTimeText() },

@@ -74,7 +74,14 @@ class EngineEnv(
     val clock: () -> Long,
     /** A control started or stopped looking (free look): the engine reroutes the mouse and the aim state. */
     val onLookChanged: () -> Unit = {},
-)
+    /** The sensitivity of the layout's aim (X, Y), for a finger the mouse drags in its place. */
+    val findAimSensitivity: () -> Pair<Float, Float> = { 1f to 1f },
+) {
+    private var pressCount = 0L
+
+    /** A number that grows with each press, so the engine knows which held control was pressed last. */
+    fun nextPressOrder(): Long = ++pressCount
+}
 
 interface ControlHandler {
     val bindings: List<Binding>
@@ -112,6 +119,9 @@ interface ControlHandler {
     /** Some control started or stopped looking: the normal aim lets its finger go while another one looks. */
     fun onLookChanged(isOtherLooking: Boolean) {}
 
+    /** While above 0 the mouse drags this control's finger (a drag shot); the latest press, the highest, takes it. */
+    val dragOrder: Long get() = 0L
+
     /** True while this control still needs the tick: a key held for autofire, a gesture running, a finger down. */
     val isActive: Boolean get() = false
 
@@ -148,25 +158,42 @@ class HeldFinger(private val env: EngineEnv) {
 
 class TapHandler(private val control: TapControl, private val env: EngineEnv) : ControlHandler {
     private val finger = HeldFinger(env)
+    private val drag = DragShot(env, control)
     private var isHeld = false
     private var lastEdgeAt = 0L
+    private var pressOrder = 0L
     override val bindings = listOfNotNull(control.binding)
 
     val isRepeating: Boolean get() = control.repeatMs > 0
     override val isActive: Boolean get() = isHeld && isRepeating
+    override val dragOrder: Long get() = pressOrder.takeIf { isHeld && control.isDraggingAim } ?: 0L
 
     override fun onBinding(binding: Binding, isDown: Boolean) {
         isHeld = isDown && !isBlockedByAim(binding)
         if (!isHeld) return finger.lift()
         lastEdgeAt = env.clock()
-        finger.press(control.x, control.y)
+        pressOrder = env.nextPressOrder()
+        press()
     }
 
     /** Autofire: each half of the interval the finger changes sides, so a full down and up takes repeatMs. */
     override fun onTick(now: Long) {
         if (!isHeld || !isRepeating || now - lastEdgeAt < control.repeatMs / 2) return
         lastEdgeAt = now
-        if (finger.isDown) finger.lift() else finger.press(control.x, control.y)
+        if (finger.isDown) finger.lift() else press()
+    }
+
+    /** Each touch starts on the button: the camera already turned by the drag so far, a new touch keeps that. */
+    private fun press() {
+        drag.reset()
+        finger.press(control.x, control.y)
+    }
+
+    /** The engine sends the mouse here alone while this finger is the one it drags (picked by [dragOrder]). */
+    override fun onMouseMove(dx: Float, dy: Float) {
+        if (dragOrder == 0L || !finger.isDown) return
+        val (x, y) = drag.move(dx, dy) ?: return
+        finger.moveTo(x, y)
     }
 
     /** A mouse button only fires while the mouse is captured for aiming. */
@@ -368,6 +395,36 @@ class SkillHandler(private val control: SkillControl, private val env: EngineEnv
 }
 
 /**
+ * A drag shot: the finger held on a button follows the mouse, with the aim's sensitivity, the way BlueStacks drags its
+ * fire finger while the left button is held. The game turns the camera from that finger, so the player pulls down
+ * against the recoil while firing. The finger stays down for the whole hold: at [TapControl.DRAG_REACH] from the
+ * button the offset stops growing (a lift would stop the shooting), and moving back brings it back at once.
+ */
+class DragShot(private val env: EngineEnv, private val control: TapControl) {
+    private var offsetX = 0f
+    private var offsetY = 0f
+
+    fun reset() {
+        offsetX = 0f
+        offsetY = 0f
+    }
+
+    /** The new place of the finger, as fractions of the window, or null while there is no window. */
+    fun move(dx: Float, dy: Float): Pair<Float, Float>? {
+        val window = env.window()
+        if (window.isEmpty) return null
+        val (sensitivityX, sensitivityY) = env.findAimSensitivity()
+        val x = offsetX + dx * sensitivityX * env.sensitivity
+        val y = offsetY + dy * sensitivityY * env.sensitivity
+        // At the reach the offset is scaled back onto the circle: the direction stays, the distance stops growing.
+        val scale = min(1f, TapControl.DRAG_REACH * window.shortSide / hypot(x, y))
+        offsetX = x * scale
+        offsetY = y * scale
+        return control.x + offsetX / window.width to control.y + offsetY / window.height
+    }
+}
+
+/**
  * The camera finger of aim and free look, held the way BlueStacks holds it. It goes down once, on the first move, a touch
  * slop behind the middle of its region, and stays down until the aim ends: every mouse event moves it at once, by the
  * whole step, with no rounding and no wall. It may leave the region, the window and the screen (negative or past the
@@ -532,7 +589,7 @@ class KeyMapEngine(
     private var window = WindowSize(0f, 0f)
     private var aimActive = false
     private val env = EngineEnv(
-        surface, PointerPool(), { window }, { aimActive }, profile.sensitivity, clock, ::onLookChanged,
+        surface, PointerPool(), { window }, { aimActive }, profile.sensitivity, clock, ::onLookChanged, ::findAimSensitivity,
     )
     private var controls: List<Control> = profile.controls
     private var handlers: List<ControlHandler> = buildHandlers()
@@ -665,11 +722,20 @@ class KeyMapEngine(
         handlers.firstOrNull { it.takesWheel }?.onWheel(vertical, horizontal)
     }
 
-    /** While a free look is held the mouse goes to it alone. */
+    /**
+     * A held button that drags its finger (the last one pressed) takes the mouse alone, and the aim's finger holds still
+     * meanwhile; otherwise a free look held takes it; otherwise every control does.
+     */
     fun onMouseMove(dx: Float, dy: Float) {
         if (!aimActive) return
-        val targets = handlers.filter { it.isLooking }.ifEmpty { handlers }
+        val dragged = handlers.filter { it.dragOrder > 0 }.maxByOrNull { it.dragOrder }
+        val targets = dragged?.let(::listOf) ?: handlers.filter { it.isLooking }.ifEmpty { handlers }
         targets.forEach { it.onMouseMove(dx, dy) }
+    }
+
+    private fun findAimSensitivity(): Pair<Float, Float> {
+        val aim = controls.firstNotNullOfOrNull { it as? AimControl } ?: return 1f to 1f
+        return aim.sensitivity to aim.sensitivityY
     }
 
     /**

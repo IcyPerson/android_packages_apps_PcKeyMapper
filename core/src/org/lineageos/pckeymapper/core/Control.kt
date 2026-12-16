@@ -47,10 +47,17 @@ data class TapControl(
     val binding: Binding? = null,
     /** While the key is held, the finger goes down and up at this interval. 0 is a single tap. */
     val repeatMs: Int = 0,
+    /**
+     * While it is held during the aim, the mouse drags this finger instead of the aim's (a drag shot: the game turns
+     * the camera from the finger on its fire button). Null follows the binding: on for a mouse button, off otherwise.
+     */
+    val dragAim: Boolean? = null,
 ) : Control {
     override val kind = KIND
     override val slots = listOf(SLOT_KEY)
     override val isTimed: Boolean get() = repeatMs > 0
+
+    val isDraggingAim: Boolean get() = dragAim ?: (binding is Binding.Mouse)
 
     override fun createHandler(env: EngineEnv): ControlHandler = TapHandler(this, env)
 
@@ -72,6 +79,9 @@ data class TapControl(
         const val DEFAULT_RADIUS = 0.05f
         const val MAX_REPEAT_MS = 1000
         val REPEAT_STEPS_MS = listOf(0, 50, 100, 200)
+
+        /** How far a drag shot may take the finger from the button, as a fraction of the window's short side. */
+        const val DRAG_REACH = 0.5f
     }
 }
 

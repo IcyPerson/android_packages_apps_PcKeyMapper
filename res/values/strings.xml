@@ -63,6 +63,8 @@
     <string name="editor_repeat_off">Repeat: off</string>
     <string name="editor_repeat_ms">Repeat: %1$d ms</string>
     <string name="editor_repeat_tag">every %1$d ms</string>
+    <string name="editor_drag_aim_on">Drag to aim: on</string>
+    <string name="editor_drag_aim_off">Drag to aim: off</string>
     <string name="editor_step_down">Step -</string>
     <string name="editor_step_up">Step +</string>
     <string name="editor_direction_vertical">Direction: vertical</string>

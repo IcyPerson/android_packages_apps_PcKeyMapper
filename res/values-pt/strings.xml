@@ -63,6 +63,8 @@
     <string name="editor_repeat_off">Repetir: desligado</string>
     <string name="editor_repeat_ms">Repetir: %1$d ms</string>
     <string name="editor_repeat_tag">a cada %1$d ms</string>
+    <string name="editor_drag_aim_on">Arrastar para mirar: ligado</string>
+    <string name="editor_drag_aim_off">Arrastar para mirar: desligado</string>
     <string name="editor_step_down">Passo -</string>
     <string name="editor_step_up">Passo +</string>
     <string name="editor_direction_vertical">Direção: vertical</string>
