@@ -329,12 +329,19 @@ class EditorOverlay(
     /** A drag shot: while the tap is held during the aim, the mouse drags its finger. */
     private fun toggleDragAim() {
         val tap = selected as? TapControl ?: return refreshStatus()
-        profile = profile.replacedControl(tap.copy(dragAim = !tap.isDraggingAim))
+
+        val nextDragAim = when (tap.dragAim) {
+            null -> true
+            true -> false
+            false -> null
+        }
+
+        profile = profile.replacedControl(tap.copy(dragAim = nextDragAim))
         refreshAll()
     }
 
     private fun buildDragAimText(): String {
-        val isOn = (selected as? TapControl)?.isDraggingAim ?: true
+        val isOn = (selected as? TapControl)?.isDraggingAim ?: false
         return context.getString(if (isOn) R.string.editor_drag_aim_on else R.string.editor_drag_aim_off)
     }
 

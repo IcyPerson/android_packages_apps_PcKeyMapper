@@ -597,6 +597,17 @@ class KeyMapEngine(
     private val held = mutableSetOf<Binding>()
     private var isLookActive = false
     private var isAimForcedByLook = false
+    
+    private val mouseLookProcessor = MouseLookProcessor(
+        MouseLookTuning(
+            accelerationEnabled = true,
+            threshold = 1.2f,
+            maxGain = 2.5f,
+            exponent = 1.35f,
+            smoothing = 0.0f,
+            deadzone = 0.0f,
+        )
+    )
 
     val isAimActive: Boolean get() = aimActive
     val hasAim: Boolean get() = controls.any { it is AimControl }
@@ -626,6 +637,10 @@ class KeyMapEngine(
         handlers.flatMap { handler -> handler.bindings.map { it to handler } }.groupBy({ it.first }, { it.second })
 
     fun setWindow(size: WindowSize) {
+        if (window.width != size.width || window.height != size.height) {
+            mouseLookProcessoer.reset()
+        }
+        
         window = size
     }
 
@@ -723,14 +738,35 @@ class KeyMapEngine(
     }
 
     /**
-     * A held button that drags its finger (the last one pressed) takes the mouse alone, and the aim's finger holds still
-     * meanwhile; otherwise a free look held takes it; otherwise every control does.
+     * A held button that drags its finger (the last one pressed) takes the mouse alone,
+    * and the aim's finger holds still meanwhile; otherwise a free look held takes it;
+     * otherwise every control does.
      */
-    fun onMouseMove(dx: Float, dy: Float) {
+    fun onMouseMove(
+      dx: Float,
+       dy: Float,
+      timestampMicros: Long,
+    ) {
         if (!aimActive) return
-        val dragged = handlers.filter { it.dragOrder > 0 }.maxByOrNull { it.dragOrder }
-        val targets = dragged?.let(::listOf) ?: handlers.filter { it.isLooking }.ifEmpty { handlers }
-        targets.forEach { it.onMouseMove(dx, dy) }
+
+        val (processedDx, processedDy) = mouseLookProcessor.process(
+         dx,
+         dy,
+         timestampMicros,
+       )
+
+      if (processedDx == 0f && processedDy == 0f) return
+
+      val dragged = handlers
+          .filter { it.dragOrder > 0 }
+          .maxByOrNull { it.dragOrder }
+
+      val targets = dragged?.let(::listOf)
+         ?: handlers.filter { it.isLooking }.ifEmpty { handlers }
+    
+      targets.forEach { handler ->
+         handler.onMouseMove(processedDx, processedDy)
+        }
     }
 
     private fun findAimSensitivity(): Pair<Float, Float> {
@@ -775,13 +811,19 @@ class KeyMapEngine(
 
     fun setAimActive(active: Boolean) {
         if (aimActive == active) return
+        
+        mouseLookProcessoer.reset()
+        
         aimActive = active
+        
         if (active) mouseTouchUp()
         held.removeAll { it is Binding.Mouse }
         handlers.forEach { it.onAimChanged() }
     }
 
     fun releaseAll() {
+        mouseLookProcessoer.reset()
+        
         handlers.forEach { it.releaseAll() }
         mouseTouchUp()
         held.clear()

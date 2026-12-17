@@ -457,11 +457,37 @@ class SessionController(private val service: KeyMapperService) {
         )
 
         val AIM_ROUTES: Map<Int, (KeyMapEngine, MotionEvent) -> Unit> = mapOf(
-            MotionEvent.ACTION_HOVER_MOVE to { engine, e -> engine.onMouseMove(e.getAxisValue(MotionEvent.AXIS_RELATIVE_X), e.getAxisValue(MotionEvent.AXIS_RELATIVE_Y)) },
-            MotionEvent.ACTION_MOVE to { engine, e -> engine.onMouseMove(e.getAxisValue(MotionEvent.AXIS_RELATIVE_X), e.getAxisValue(MotionEvent.AXIS_RELATIVE_Y)) },
+            MotionEvent.ACTION_HOVER_MOVE to { engine, e -> dispatchAimMotion(engine , event)},
+            MotionEvent.ACTION_MOVE to { engine, e -> dispatchAimMotion(engine , event)},
             MotionEvent.ACTION_BUTTON_PRESS to { engine, e -> engine.onMouseButton(e.actionButton, true) },
             MotionEvent.ACTION_BUTTON_RELEASE to { engine, e -> engine.onMouseButton(e.actionButton, false) },
             MotionEvent.ACTION_SCROLL to { engine, e -> engine.onWheel(wheelOf(e), e.getAxisValue(MotionEvent.AXIS_HSCROLL)) },
         )
     }
+}
+
+private fun dispatchAimMotion(
+    engine: KeyMapEngine,
+    event: MotionEvent,
+) {
+    // Process historical samples individually.
+    // This preserves the velocity curve when Android batches events.
+    for (i in 0 until event.historySize) {
+        engine.onMouseMove(
+            event.getHistoricalAxisValue(
+                MotionEvent.AXIS_RELATIVE_X, i
+            ),
+            event.getHistoricalAxisValue(
+                MotionEvent.AXIS_RELATIVE_Y, i
+            ),
+            event.getHistoricalEventTimeNanos(i) / 1_000L,
+        )
+    }
+
+    // Process the current sample.
+    engine.onMouseMove(
+        event.getAxisValue(MotionEvent.AXIS_RELATIVE_X),
+        event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y),
+        event.eventTimeNanos / 1_000L,
+    )
 }

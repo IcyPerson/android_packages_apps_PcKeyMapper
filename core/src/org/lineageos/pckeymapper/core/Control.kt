@@ -57,7 +57,7 @@ data class TapControl(
     override val slots = listOf(SLOT_KEY)
     override val isTimed: Boolean get() = repeatMs > 0
 
-    val isDraggingAim: Boolean get() = dragAim ?: (binding is Binding.Mouse)
+    val isDraggingAim: Boolean get() = dragAim == true
 
     override fun createHandler(env: EngineEnv): ControlHandler = TapHandler(this, env)
 
